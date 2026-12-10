@@ -53,13 +53,16 @@ def store(ctx: Ctx, source: str, jobs: list[dict]) -> int:
     return new
 
 
-def run_source(ctx: Ctx, name: str, full: bool) -> None:
+def run_source(ctx: Ctx, name: str, full: bool, manual: bool = False) -> None:
     mod = ALL[name]
     started = db.now()
+    seen: set[str] = set()
+    new = 0
+    error = None
+    with ctx.lock:
+        db.set_meta(ctx.con, "scanning", f"{name}|{started}|{'full' if full else 'quick'}")
     try:
         ctx.complete = False
-        seen: set[str] = set()
-        new = 0
         for batch in mod.scan(ctx, full):
             new += store(ctx, name, batch)
             seen.update(j["key"] for j in batch)
@@ -79,12 +82,18 @@ def run_source(ctx: Ctx, name: str, full: bool) -> None:
         log.info("%s: %d jobs, %d new%s", name, len(seen), new, " (full listing)" if complete else "")
     except Exception as e:  # noqa: BLE001  one broken source must never stop the others
         log.warning("%s failed: %s: %s", name, e.__class__.__name__, str(e)[:200])
-        db.set_run(ctx.con, name, last_run=started, last_error=f"{e.__class__.__name__}: {str(e)[:200]}")
-    recheck(ctx, name)
+        error = f"{e.__class__.__name__}: {str(e)[:200]}"
+        db.set_run(ctx.con, name, last_run=started, last_error=error)
+    closed = recheck(ctx, name)
+    with ctx.lock:
+        db.add_scan(ctx.con, name, started, full, manual, len(seen), new, closed, error)
+        db.set_meta(ctx.con, "scanning", None)
 
 
-def recheck(ctx: Ctx, name: str) -> None:
+def recheck(ctx: Ctx, name: str) -> int:
+    """Direct checks of jobs that went missing or were not seen for a while. Returns how many closed."""
     mod = ALL[name]
+    closed = 0
     with ctx.lock:
         rows = ctx.con.execute(
             "SELECT key, missed, last_seen, last_checked FROM jobs WHERE source=? AND closed_at IS NULL "
@@ -105,19 +114,27 @@ def recheck(ctx: Ctx, name: str) -> None:
         with ctx.lock:
             if state is False or (state is None and _ago(r["last_seen"], days=NO_DETAIL_CLOSE_DAYS)):
                 db.close(ctx.con, r["key"])
+                closed += 1
             else:
                 db.mark_checked(ctx.con, r["key"])
             ctx.con.commit()
+    return closed
 
 
-def due(ctx: Ctx, name: str) -> tuple[bool, bool]:
+def due(ctx: Ctx, name: str) -> tuple[bool, bool, bool]:
+    """(run now, full listing, asked from the website)"""
     src = ctx.cfg["sources"].get(name, {})
+    with ctx.lock:
+        asked = db.get_meta(ctx.con, f"scan_request:{name}")
+        if asked:
+            db.set_meta(ctx.con, f"scan_request:{name}", None)
+            return True, asked == "full", True
     if not src.get("enabled"):
-        return False, False
+        return False, False, False
     run = db.get_run(ctx.con, name)
     full_h = src.get("full_every_h")
     full = bool(full_h) and _ago(run.get("last_full"), hours=full_h)
-    return full or _ago(run.get("last_run"), minutes=src.get("every_min", 60)), full
+    return full or _ago(run.get("last_run"), minutes=src.get("every_min", 60)), full, False
 
 
 def loop(cfg: dict, con, stop: threading.Event | None = None) -> None:
@@ -127,13 +144,13 @@ def loop(cfg: dict, con, stop: threading.Event | None = None) -> None:
              ", ".join(n for n in ALL if cfg["sources"].get(n, {}).get("enabled")))
     while not stop.is_set():
         for name in ALL:
-            want, full = due(ctx, name)
+            want, full, manual = due(ctx, name)
             if want and not stop.is_set():
-                run_source(ctx, name, full)
+                run_source(ctx, name, full, manual)
         with ctx.lock:
             db.purge_closed(con, cfg.get("keep_closed_days", 30))
             con.commit()
-        stop.wait(60)
+        stop.wait(10)
 
 
 def rescore(cfg: dict, con) -> int:

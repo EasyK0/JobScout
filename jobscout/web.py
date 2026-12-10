@@ -184,12 +184,13 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.55}cod
 """
 
 
-def page(title: str, body: str, active: str = "", status: str = "") -> bytes:
+def page(title: str, body: str, active: str = "", status: str = "", refresh: int = 0) -> bytes:
     nav = "".join(f'<a href="{href}" class="{"on" if key == active else ""}">{label}</a>'
                   for key, href, label in (("jobs", "/", "Jobs"), ("cvs", "/cvs", "My CVs"),
-                                           ("sources", "/sources", "Sources")))
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+                                           ("stats", "/stats", "Scans &amp; stats")))
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            + (f'<meta http-equiv="refresh" content="{refresh}">' if refresh else "") +
             f'<title>{e(title)} · JobScout</title><style>{CSS}</style></head><body>'
             f'<header><div class="logo">Job<span>Scout</span> // Zug</div><nav>{nav}</nav>'
             f'<div class="status">{status}</div></header>{body}</body></html>').encode()
@@ -341,19 +342,127 @@ def cvs_page(con, cfg, groups) -> bytes:
     return page("My CVs", body, "cvs", status_line(con))
 
 
-def sources_page(con, cfg) -> bytes:
+def _bar(value: int, top: int) -> str:
+    w = 0 if not top else max(2, round(value * 100 / top)) if value else 0
+    return f'<div class="bar" style="min-width:80px"><div style="width:{w}%"></div></div>'
+
+
+def stats_page(con, cfg, groups) -> bytes:
+    scanning = db.get_meta(con, "scanning")
+    now_line = ""
+    if scanning:
+        src, started, kind = (scanning.split("|") + ["", ""])[:3]
+        now_line = (f'<div class="box"><span class="tag open">Scanning now</span> {e(SOURCE_NAMES.get(src, src))} '
+                    f'({e(kind)}) since {e(started[11:16])} UTC</div>')
+
+    # per source
     rows = ""
     for name, label in SOURCE_NAMES.items():
         r = db.get_run(con, name)
         src = cfg["sources"].get(name, {})
-        n = con.execute("SELECT COUNT(*), SUM(closed_at IS NOT NULL) FROM jobs WHERE source=?", (name,)).fetchone()
-        rows += (f'<tr><td>{label}</td><td>{"on" if src.get("enabled") else "off"}</td>'
-                 f'<td>every {src.get("every_min", "-")} min</td><td>{e(r.get("last_ok") or "-")}</td>'
-                 f'<td>{n[0] or 0} ({n[1] or 0} closed)</td><td class="miss">{e(r.get("last_error") or "")}</td></tr>')
-    body = (f'<div class="wrap"><main><h1>Sources</h1><div class="box"><table><tr><th>Source</th><th>State</th>'
-            f'<th>Scan</th><th>Last OK scan (UTC)</th><th>Jobs stored</th><th>Last error</th></tr>{rows}</table></div>'
-            f'<div class="muted">JobScout {__version__}. LinkedIn, Indeed and jobup come later through alert e-mails.</div></main></div>')
-    return page("Sources", body, "sources", status_line(con))
+        n = con.execute(
+            "SELECT COUNT(*), SUM(closed_at IS NULL), SUM(closed_at IS NOT NULL), "
+            "SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')), "
+            "SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')), "
+            "SUM(closed_at IS NULL AND title_ok=1 AND german_required=0 AND best_score>0) "
+            "FROM jobs WHERE source=?", (name,)).fetchone()
+        asked = db.get_meta(con, f"scan_request:{name}")
+        btns = (f'<span class="tag">{e(asked)} scan queued</span>' if asked else
+                f'<form method="post" action="/scan" style="display:inline"><input type="hidden" name="source" value="{name}">'
+                f'<button class="btn pri">Scan now</button></form>'
+                + (f' <form method="post" action="/scan" style="display:inline"><input type="hidden" name="source" value="{name}">'
+                   f'<input type="hidden" name="full" value="1"><button class="btn">Full scan</button></form>'
+                   if src.get("full_every_h") else ""))
+        state = "on" if src.get("enabled") else ("off (no key)" if name == "adzuna" else "off")
+        rows += (f'<tr><td><b>{label}</b><br><span class="muted" style="font-size:12px">{state} · every '
+                 f'{src.get("every_min", "-")} min</span></td><td>{n[1] or 0}</td><td>{n[5] or 0}</td>'
+                 f'<td>{n[3] or 0} / {n[4] or 0}</td><td>{n[2] or 0}</td>'
+                 f'<td>{e((r.get("last_ok") or "-")[:16].replace("T", " "))}</td>'
+                 f'<td class="miss">{e(r.get("last_error") or "")}</td><td>{btns}</td></tr>')
+    per_source = (f'<div class="box" style="overflow-x:auto"><p class="kw" style="margin-top:0">Per site</p><table>'
+                  f'<tr><th>Site</th><th>Open</th><th>Fit you</th><th>New 24 h / 7 d</th><th>Closed</th>'
+                  f'<th>Last OK scan (UTC)</th><th>Last error</th><th></th></tr>{rows}</table>'
+                  f'<p class="muted" style="font-size:12px">"Fit you": open, passes the title filters, no good German asked, '
+                  f'at least one CV group matches. A scan you start runs within a few seconds; a full job-room scan takes '
+                  f'about 15 minutes.</p></div>')
+
+    # totals
+    t = con.execute("SELECT COUNT(DISTINCT dup_key), "
+                    "COUNT(DISTINCT CASE WHEN german_required=1 THEN dup_key END), "
+                    "COUNT(DISTINCT CASE WHEN title_ok=1 AND german_required=0 AND best_score>0 THEN dup_key END), "
+                    "COUNT(DISTINCT CASE WHEN first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day') THEN dup_key END), "
+                    "COUNT(*) - COUNT(DISTINCT dup_key) "
+                    "FROM jobs WHERE closed_at IS NULL").fetchone()
+    tiles = "".join(f'<div class="box"><div class="muted" style="font-size:12px">{label}</div>'
+                    f'<div class="pct">{v or 0}</div></div>'
+                    for label, v in (("Open jobs (one per job, all sites)", t[0]), ("Fit you", t[2]),
+                                     ("New in the last 24 h", t[3]), ("Ask for good German", t[1]),
+                                     ("Same job found on 2+ sites", t[4])))
+    totals = f'<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">{tiles}</div>'
+
+    # per CV group
+    g_rows = con.execute("SELECT best_group, COUNT(DISTINCT dup_key), ROUND(AVG(best_score)) FROM jobs "
+                         "WHERE closed_at IS NULL AND title_ok=1 AND german_required=0 AND best_group IS NOT NULL "
+                         "GROUP BY best_group ORDER BY 2 DESC").fetchall()
+    top = max((r[1] for r in g_rows), default=0)
+    groups_html = "".join(f'<tr><td><a href="/?tab=open&amp;group={e(r[0])}">{e(groups.get(r[0], {}).get("name", r[0]))}</a></td>'
+                          f'<td>{r[1]}</td><td>{_bar(r[1], top)}</td><td>{int(r[2] or 0)}%</td></tr>' for r in g_rows)
+    per_group = (f'<div class="box"><p class="kw" style="margin-top:0">Open jobs that fit you, by best CV group</p>'
+                 f'<table><tr><th>CV group</th><th>Jobs</th><th></th><th>Avg. match</th></tr>'
+                 f'{groups_html or "<tr><td colspan=4 class=muted>No jobs yet.</td></tr>"}</table></div>')
+
+    # new jobs per day, per site (last 14 days)
+    days = con.execute("SELECT substr(first_seen,1,10) d, source, COUNT(*) FROM jobs "
+                       "WHERE first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-14 days') GROUP BY d, source").fetchall()
+    by_day: dict[str, dict[str, int]] = {}
+    for d, src, c in days:
+        by_day.setdefault(d, {})[src] = c
+    dtop = max((sum(v.values()) for v in by_day.values()), default=0)
+    day_rows = "".join(f'<tr><td>{d}</td>' + "".join(f'<td>{v.get(k, 0)}</td>' for k in SOURCE_NAMES)
+                       + f'<td>{_bar(sum(v.values()), dtop)}</td></tr>' for d, v in sorted(by_day.items(), reverse=True))
+    per_day = (f'<div class="box" style="overflow-x:auto"><p class="kw" style="margin-top:0">New jobs per day (14 days)</p>'
+               f'<table><tr><th>Day</th>{"".join(f"<th>{v}</th>" for v in SOURCE_NAMES.values())}<th></th></tr>'
+               f'{day_rows or "<tr><td class=muted>Nothing yet.</td></tr>"}</table></div>')
+
+    # companies and places
+    comp = con.execute("SELECT TRIM(company), COUNT(DISTINCT dup_key) FROM jobs WHERE closed_at IS NULL AND title_ok=1 "
+                       "AND german_required=0 AND best_score>0 AND TRIM(company)<>'' GROUP BY TRIM(company) ORDER BY 2 DESC LIMIT 12").fetchall()
+    places = con.execute("SELECT place, COUNT(DISTINCT dup_key), ROUND(MIN(km)) FROM jobs WHERE closed_at IS NULL AND title_ok=1 "
+                         "AND german_required=0 AND best_score>0 AND place<>'' GROUP BY place ORDER BY 2 DESC LIMIT 12").fetchall()
+    comp_html = "".join(f'<tr><td><a href="/?tab=open&amp;q={e(urllib.parse.quote(r[0]))}">{e(r[0])}</a></td><td>{r[1]}</td></tr>'
+                        for r in comp)
+    place_html = "".join(f'<tr><td>{e(r[0])}</td><td>{"" if r[2] is None else int(r[2])} km</td><td>{r[1]}</td></tr>'
+                         for r in places)
+    lists = (f'<div class="grid"><div class="box"><p class="kw" style="margin-top:0">Most jobs that fit you: companies</p>'
+             f'<table><tr><th>Company</th><th>Jobs</th></tr>{comp_html}</table></div>'
+             f'<div class="box"><p class="kw" style="margin-top:0">... and places</p>'
+             f'<table><tr><th>Place</th><th>From Zug</th><th>Jobs</th></tr>{place_html}</table></div></div>')
+
+    # scan history
+    hist = con.execute("SELECT * FROM scans ORDER BY id DESC LIMIT 30").fetchall()
+    hist_html = "".join(
+        f'<tr><td>{e(h["started"][5:16].replace("T", " "))}</td><td>{SOURCE_NAMES.get(h["source"], e(h["source"]))}</td>'
+        f'<td>{"full" if h["full"] else "quick"}{" · by you" if h["manual"] else ""}</td>'
+        f'<td>{_dur(h["started"], h["finished"])}</td><td>{h["found"]}</td><td>{h["new"]}</td><td>{h["closed"]}</td>'
+        f'<td class="miss">{e(h["error"] or "")}</td></tr>' for h in hist)
+    history = (f'<div class="box" style="overflow-x:auto"><p class="kw" style="margin-top:0">Last 30 scans (UTC)</p>'
+               f'<table><tr><th>Start</th><th>Site</th><th>Kind</th><th>Time</th><th>Read</th><th>New</th>'
+               f'<th>Closed</th><th>Error</th></tr>{hist_html or "<tr><td class=muted>No scans yet.</td></tr>"}</table></div>')
+
+    body = (f'<div class="wrap"><main><h1>Scans and stats</h1>{now_line}{totals}{per_source}{per_group}{per_day}'
+            f'{lists}{history}<div class="muted">JobScout {__version__}. LinkedIn, Indeed and jobup come later '
+            f'through alert e-mails.</div></main></div>')
+    busy = scanning or any(db.get_meta(con, f"scan_request:{n}") for n in SOURCE_NAMES)
+    return page("Stats", body, "stats", status_line(con), refresh=15 if busy else 0)
+
+
+def _dur(a: str | None, b: str | None) -> str:
+    try:
+        fmt = "%Y-%m-%dT%H:%M:%SZ"
+        sec = int(time.mktime(time.strptime(b, fmt)) - time.mktime(time.strptime(a, fmt)))
+    except (TypeError, ValueError):
+        return "-"
+    return f"{sec // 60} min {sec % 60} s" if sec >= 60 else f"{sec} s"
 
 
 def login_page(msg: str = "") -> bytes:
@@ -451,8 +560,8 @@ def make_handler(app: App):
                         return self._send(200, body) if body else self._send(404, page("Not found", "<p>Not found</p>"))
                     if url.path == "/cvs":
                         return self._send(200, cvs_page(con, app.cfg, app.groups()))
-                    if url.path == "/sources":
-                        return self._send(200, sources_page(con, app.cfg))
+                    if url.path in ("/stats", "/sources"):
+                        return self._send(200, stats_page(con, app.cfg, app.groups()))
                 except (ValueError, TypeError):
                     return self._send(400, page("Bad filter", '<div class="wrap">A filter value is not a number.</div>'))
             if url.path.startswith("/cv/"):
@@ -478,6 +587,12 @@ def make_handler(app: App):
                 return self._send(401, login_page("Wrong password."))
             if not self._authed():
                 return self._deny()
+            if url.path == "/scan":
+                src = form.get("source", "")
+                if src in SOURCE_NAMES:
+                    with app.lock:
+                        db.request_scan(app.con, src, form.get("full") == "1")
+                return self._redirect("/stats")
             if url.path == "/state":
                 with app.lock:
                     db.set_state(app.con, form.get("k", ""), form.get("s") or None)

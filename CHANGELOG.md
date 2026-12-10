@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0] - 2026-12-10
+- "Scans & stats" page: per site (open, fit you, new 24 h / 7 d, closed, last scan, errors), totals,
+  open jobs per CV group, new jobs per day per site, top companies and places, last 30 scans.
+- "Scan now" and "Full scan" buttons; the scanner picks the request up within 10 seconds.
+- Every scan is logged (read, new, closed, time, started by you or on schedule).
+
 ## [0.2.1] - 2026-12-10
 - Dark theme matching the WaBotEve panel (Cartel // Pochven colours).
 

@@ -58,3 +58,27 @@ class ScannerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ManualScanTest(unittest.TestCase):
+    def test_scan_now_runs_and_is_logged(self):
+        from jobscout import web
+        from jobscout.match import load_groups
+        cfg = config.load("/nonexistent.json")
+        cfg["cv_dir"] = cv_dir()
+        cfg["sources"]["jobroom"]["enabled"] = False      # off, but "Scan now" still runs it
+        con = db.connect(tempfile.mkdtemp())
+        ctx = scanner.Ctx(cfg, con, FakeHttp(), load_groups(cfg["cv_dir"]))
+        self.assertEqual(scanner.due(ctx, "jobroom"), (False, False, False))
+        db.request_scan(con, "jobroom", full=True)
+        self.assertIn(b"scan queued", web.stats_page(con, cfg, {}))
+        want, full, manual = scanner.due(ctx, "jobroom")
+        self.assertEqual((want, full, manual), (True, True, True))
+        self.assertIsNone(db.get_meta(con, "scan_request:jobroom"))
+        scanner.run_source(ctx, "jobroom", full, manual)
+        row = con.execute("SELECT * FROM scans").fetchone()
+        self.assertEqual((row["found"], row["new"], row["full"], row["manual"]), (2, 2, 1, 1))
+        self.assertIsNone(db.get_meta(con, "scanning"))
+        html = web.stats_page(con, cfg, load_groups(cfg["cv_dir"]))
+        self.assertIn(b"by you", html)
+        self.assertIn(b"Firm 1", html)

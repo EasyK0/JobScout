@@ -46,6 +46,13 @@ CREATE TABLE IF NOT EXISTS runs (
     last_run TEXT, last_full TEXT, last_ok TEXT, last_error TEXT, found INTEGER
 );
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS scans (
+    id INTEGER PRIMARY KEY,
+    source TEXT, started TEXT, finished TEXT,
+    full INTEGER, manual INTEGER,
+    found INTEGER, new INTEGER, closed INTEGER,
+    error TEXT
+);
 """
 
 
@@ -141,3 +148,32 @@ def set_state(con, dkey: str, state: str | None) -> None:
     else:
         con.execute("DELETE FROM states WHERE dup_key=?", (dkey,))
     con.commit()
+
+
+KEEP_SCANS = 1000
+
+
+def add_scan(con, source, started, full, manual, found, new, closed, error=None) -> None:
+    con.execute("INSERT INTO scans (source, started, finished, full, manual, found, new, closed, error) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (source, started, now(), int(full), int(manual), found, new, closed, error))
+    con.execute("DELETE FROM scans WHERE id <= (SELECT MAX(id) FROM scans) - ?", (KEEP_SCANS,))
+    con.commit()
+
+
+def get_meta(con, k: str) -> str | None:
+    row = con.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+    return row[0] if row else None
+
+
+def set_meta(con, k: str, v: str | None) -> None:
+    if v is None:
+        con.execute("DELETE FROM meta WHERE k=?", (k,))
+    else:
+        con.execute("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+    con.commit()
+
+
+def request_scan(con, source: str, full: bool) -> None:
+    """Asked from the website; the scanner picks it up within a few seconds."""
+    set_meta(con, f"scan_request:{source}", "full" if full else "quick")
