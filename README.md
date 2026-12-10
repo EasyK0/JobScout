@@ -2,7 +2,7 @@
 
 Private job finder for Zug and 40 km around it. It runs 24/7 on the VPS next to WaBotEve:
 
-- scans job sites (job-room.ch, jobs.ch, Adzuna when a key is set), slowly and politely,
+- scans job sites (job-room.ch, jobs.ch, jobup.ch, Jooble and Adzuna when a key is set), all at the same time but slowly (one request per site every 5 s),
 - rechecks whether each offer is still open and marks closed ones,
 - scores every job against the 8 CV groups from cvbot (`INFO/kariera/cv-zurych/groups.json`)
   and shows the best CV with the keywords it has and misses,
@@ -31,6 +31,7 @@ jobscout-cli stats                 # jobs per source
 jobscout-cli scan-once jobroom     # run one source now
 jobscout-cli rescore               # after groups.json changed
 jobscout-cli set-password          # only for "auth": "password"
+jobscout-cli set-key jooble KEY    # free API key, switches the site on (adzuna: APP_ID APP_KEY)
 journalctl -u jobscout -f          # live log
 ```
 
@@ -38,7 +39,8 @@ journalctl -u jobscout -f          # live log
 
 Anything not in the file uses the default in `jobscout/config.py`: centre and `radius_km`,
 `keywords` and title filters (as in cvbot's config.json), `sources` (on/off, how often),
-`request_delay_s` (pause between requests to one site), Adzuna `app_id` / `app_key`.
+`request_delay_s` (pause between requests to one site), Jooble `api_key`, Adzuna `app_id` / `app_key`
+(easiest with `jobscout-cli set-key` or JOBSCOUT_KEYS.bat).
 
 ## Sources
 
@@ -46,10 +48,18 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 |---|---|---|
 | job-room.ch | the JSON search its website uses, radius search around Zug; also carries most agency ads (Adecco, Manpower, Gi Group, Randstad) | full listing every 6 h; a job missing twice is checked directly |
 | jobs.ch | its public JSON search with cvbot's keywords per region, filtered by coordinates | jobs not seen for a day are checked directly (`is_active`) |
+| jobup.ch | same search as jobs.ch (same company) | as jobs.ch |
+| Jooble | official API, free key | not seen for 4 days = closed |
 | Adzuna | official API, free key | not seen for 4 days = closed |
 
-jobs.ch's terms forbid bots; it is read slowly anyway (owner's decision). LinkedIn, Indeed and
-jobup are planned through job-alert e-mails.
+One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the
+full listing reads the last 60 days in 7-day windows, each oldest first.
+
+jobs.ch's terms forbid bots; it is read slowly anyway (owner's decision). Manpower, Gi Group and
+Adecco are not read on their own sites: job-room already has their ads, Gi Group's robots.txt
+forbids search pages and Manpower's search runs through a blocked /api/. Careerjet needs a
+publisher website and the visitor's IP, so it is left out. LinkedIn and Indeed are planned
+through job-alert e-mails.
 
 ## Tests
 

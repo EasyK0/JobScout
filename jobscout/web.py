@@ -25,7 +25,8 @@ PER_PAGE = 50
 SESSION_DAYS = 30
 TABS = [("new", "New"), ("open", "All open"), ("saved", "Saved"), ("applied", "Applied"),
         ("closed", "Closed"), ("hidden", "Hidden")]
-SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "adzuna": "Adzuna"}
+SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "jobup": "jobup.ch", "jooble": "Jooble", "adzuna": "Adzuna"}
+NEEDS_KEY = ("jooble", "adzuna")
 
 
 def e(x) -> str:
@@ -184,13 +185,12 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.55}cod
 """
 
 
-def page(title: str, body: str, active: str = "", status: str = "", refresh: int = 0) -> bytes:
+def page(title: str, body: str, active: str = "", status: str = "") -> bytes:
     nav = "".join(f'<a href="{href}" class="{"on" if key == active else ""}">{label}</a>'
                   for key, href, label in (("jobs", "/", "Jobs"), ("cvs", "/cvs", "My CVs"),
                                            ("stats", "/stats", "Scans &amp; stats")))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            + (f'<meta http-equiv="refresh" content="{refresh}">' if refresh else "") +
             f'<title>{e(title)} · JobScout</title><style>{CSS}</style></head><body>'
             f'<header><div class="logo">Job<span>Scout</span> // Zug</div><nav>{nav}</nav>'
             f'<div class="status">{status}</div></header>{body}</body></html>').encode()
@@ -295,7 +295,7 @@ def jobs_page(con, cfg, groups, f: dict, back: str) -> bytes:
         more = f'<a class="btn" href="{e(link(page=str(pg - 1)))}">Previous</a> ' + more
     body = (f'<div class="wrap">{filters}<main><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">'
             f'<h1>Jobs around {e(cfg["center"]["name"])}</h1><span class="muted">{total} jobs</span></div>'
-            f'<div class="tabs">{tabs}</div>{cards}<div class="btns">{more}</div></main></div>')
+            f'<div class="tabs">{tabs}</div>{live_box(False)}{cards}<div class="btns">{more}</div></main></div>')
     return page("Jobs", body, "jobs", status_line(con))
 
 
@@ -342,19 +342,64 @@ def cvs_page(con, cfg, groups) -> bytes:
     return page("My CVs", body, "cvs", status_line(con))
 
 
+def progress_json(con) -> bytes:
+    """What the live box polls: the running scans (see scanner.Ctx.report) and the queued ones."""
+    scans = [json.loads(r[0]) for r in con.execute("SELECT v FROM meta WHERE k LIKE 'progress:%' ORDER BY k")]
+    queued = [n for n in SOURCE_NAMES if db.get_meta(con, f"scan_request:{n}")]
+    return json.dumps({"scans": scans, "queued": queued}).encode()
+
+
+def live_box(reload_when_done: bool) -> str:
+    """A box that shows the running scan, refreshed every 2 seconds by live.js (a file, so a strict CSP allows it)."""
+    return (f'<div id="live" class="box" hidden data-reload="{int(reload_when_done)}" '
+            f'data-names="{e(json.dumps(SOURCE_NAMES))}"></div><script src="/live.js"></script>')
+
+
+LIVE_JS = b"""(function () {
+  const box = document.getElementById("live");
+  const names = JSON.parse(box.dataset.names), reload = box.dataset.reload === "1";
+  const name = n => names[n] || n;
+  const bar = p => `<div class="bar" style="margin:6px 0"><div style="width:${p}%"></div></div>`;
+  function one(s) {
+    const min = Math.max(0, Math.round((Date.now() - Date.parse(s.started)) / 60000));
+    let pct = null, line;
+    if (s.phase === "check") {
+      pct = s.to_check ? Math.round(100 * s.checked / s.to_check) : 100;
+      line = `checking if older jobs are still open: <b>${s.checked}</b> of ${s.to_check}, <b>${s.closed}</b> closed`;
+    } else {
+      if (s.total) pct = Math.min(100, Math.round(100 * s.seen / s.total));
+      line = `reading: <b>${s.seen}</b>${s.total ? " of " + s.total : ""} jobs, <b>${s.new}</b> new`;
+    }
+    return `<div style="margin:8px 0"><b>${name(s.source)}</b> (${s.kind}) \u00b7 ${min} min \u00b7 `
+      + `${s.requests} requests \u00b7 ${line}${pct === null ? "" : bar(pct)}</div>`;
+  }
+  let was = false;
+  async function tick() {
+    try {
+      const r = await (await fetch("progress", {cache: "no-store"})).json();
+      const queued = r.queued.length ? `<div class="muted">Starting soon: ${r.queued.map(name).join(", ")}</div>` : "";
+      if (r.scans.length || queued) {
+        was = true; box.hidden = false;
+        box.innerHTML = (r.scans.length ? `<span class="tag open">Scanning now: ${r.scans.length}</span>` : "")
+          + r.scans.map(one).join("") + queued;
+      } else {
+        box.hidden = true;
+        if (was && reload) location.reload();
+      }
+    } catch (err) { /* try again next tick */ }
+    setTimeout(tick, 2000);
+  }
+  tick();
+})();
+"""
+
+
 def _bar(value: int, top: int) -> str:
     w = 0 if not top else max(2, round(value * 100 / top)) if value else 0
     return f'<div class="bar" style="min-width:80px"><div style="width:{w}%"></div></div>'
 
 
 def stats_page(con, cfg, groups) -> bytes:
-    scanning = db.get_meta(con, "scanning")
-    now_line = ""
-    if scanning:
-        src, started, kind = (scanning.split("|") + ["", ""])[:3]
-        now_line = (f'<div class="box"><span class="tag open">Scanning now</span> {e(SOURCE_NAMES.get(src, src))} '
-                    f'({e(kind)}) since {e(started[11:16])} UTC</div>')
-
     # per source
     rows = ""
     for name, label in SOURCE_NAMES.items():
@@ -373,7 +418,7 @@ def stats_page(con, cfg, groups) -> bytes:
                 + (f' <form method="post" action="/scan" style="display:inline"><input type="hidden" name="source" value="{name}">'
                    f'<input type="hidden" name="full" value="1"><button class="btn">Full scan</button></form>'
                    if src.get("full_every_h") else ""))
-        state = "on" if src.get("enabled") else ("off (no key)" if name == "adzuna" else "off")
+        state = "on" if src.get("enabled") else ("off (no key)" if name in NEEDS_KEY else "off")
         rows += (f'<tr><td><b>{label}</b><br><span class="muted" style="font-size:12px">{state} · every '
                  f'{src.get("every_min", "-")} min</span></td><td>{n[1] or 0}</td><td>{n[5] or 0}</td>'
                  f'<td>{n[3] or 0} / {n[4] or 0}</td><td>{n[2] or 0}</td>'
@@ -449,11 +494,10 @@ def stats_page(con, cfg, groups) -> bytes:
                f'<table><tr><th>Start</th><th>Site</th><th>Kind</th><th>Time</th><th>Read</th><th>New</th>'
                f'<th>Closed</th><th>Error</th></tr>{hist_html or "<tr><td class=muted>No scans yet.</td></tr>"}</table></div>')
 
-    body = (f'<div class="wrap"><main><h1>Scans and stats</h1>{now_line}{totals}{per_source}{per_group}{per_day}'
-            f'{lists}{history}<div class="muted">JobScout {__version__}. LinkedIn, Indeed and jobup come later '
+    body = (f'<div class="wrap"><main><h1>Scans and stats</h1>{live_box(True)}{totals}{per_source}{per_group}{per_day}'
+            f'{lists}{history}<div class="muted">JobScout {__version__}. LinkedIn and Indeed come later '
             f'through alert e-mails.</div></main></div>')
-    busy = scanning or any(db.get_meta(con, f"scan_request:{n}") for n in SOURCE_NAMES)
-    return page("Stats", body, "stats", status_line(con), refresh=15 if busy else 0)
+    return page("Stats", body, "stats", status_line(con))
 
 
 def _dur(a: str | None, b: str | None) -> str:
@@ -496,7 +540,8 @@ def make_handler(app: App):
         def _send(self, code: int, body: bytes = b"", ctype="text/html; charset=utf-8", headers=None):
             if app.base and ctype.startswith("text/html"):
                 b = app.base.encode()
-                body = body.replace(b'href="/', b'href="' + b + b"/").replace(b'action="/', b'action="' + b + b"/")
+                body = (body.replace(b'href="/', b'href="' + b + b"/").replace(b'action="/', b'action="' + b + b"/")
+                        .replace(b'src="/', b'src="' + b + b"/"))
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -560,6 +605,10 @@ def make_handler(app: App):
                         return self._send(200, body) if body else self._send(404, page("Not found", "<p>Not found</p>"))
                     if url.path == "/cvs":
                         return self._send(200, cvs_page(con, app.cfg, app.groups()))
+                    if url.path == "/live.js":
+                        return self._send(200, LIVE_JS, "text/javascript; charset=utf-8")
+                    if url.path == "/progress":
+                        return self._send(200, progress_json(con), "application/json", {"Cache-Control": "no-store"})
                     if url.path in ("/stats", "/sources"):
                         return self._send(200, stats_page(con, app.cfg, app.groups()))
                 except (ValueError, TypeError):

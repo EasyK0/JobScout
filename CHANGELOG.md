@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0] - 2026-12-10
+- Fix: full job-room scans failed with "HTTP Error 412" at page 100. job-room serves only the first
+  10,000 hits of one search, so the full listing now reads the last 60 days in 7-day windows, each
+  oldest first; quick scans stop at the limit too.
+- Live scan box on Jobs and Scans & stats: site, minutes, requests, jobs read / new, a progress bar
+  (full job-room scans know the total), then the "still open?" checks and how many closed.
+  Refreshes every 2 seconds; the stats page reloads when the scan ends.
+- New sites: jobup.ch (same search as jobs.ch, on) and Jooble (official API, off until a free key is set).
+- `jobscout-cli set-key SOURCE KEY..` and JOBSCOUT_KEYS.bat to save Jooble / Adzuna keys.
+- jobs.ch is stored per region, so its progress moves during the scan.
+- All sites scan at the same time (one thread per site, own database connection); each site still
+  gets only one request every 5 seconds (was 3), so no site is hit harder than before.
+
 ## [0.3.1] - 2026-12-10
 - Everything in English: CV group names come from the English CV headline, .bat files renamed and translated
   (JOBSCOUT_INSTALL.bat, JOBSCOUT_CHECK.bat).

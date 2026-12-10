@@ -19,7 +19,7 @@ ROWS = 20
 MAX_PAGES = 5
 
 
-def parse(d: dict) -> dict | None:
+def parse(d: dict, name: str = NAME) -> dict | None:
     jid = d.get("job_id") or d.get("id")
     if not jid:
         return None
@@ -27,10 +27,10 @@ def parse(d: dict) -> dict | None:
     if isinstance(coords, list):
         coords = coords[0] if coords else {}
     link = ((d.get("_links") or {}).get("detail_en") or {}).get("href") \
-        or f"https://www.jobs.ch/en/vacancies/detail/{jid}/"
+        or ("https://www.jobs.ch/en/vacancies/detail/" if name == NAME else "https://www.jobup.ch/en/jobs/detail/") + f"{jid}/"
     de = next((s.get("level") for s in d.get("language_skills") or [] if s.get("language") == "de"), 0)
     return {
-        "key": f"jobsch:{jid}",
+        "key": f"{name}:{jid}",
         "title": (d.get("title") or "").strip(),
         "company": (d.get("company_name") or "").strip(),
         "place": d.get("place") or "",
@@ -43,51 +43,54 @@ def parse(d: dict) -> dict | None:
     }
 
 
-def detail(ctx, jid: str) -> dict:
-    data, _ = ctx.http.json(f"{BASE}/search/job/{jid}")
+def detail(ctx, jid: str, base: str = BASE) -> dict:
+    data, _ = ctx.http.json(f"{base}/search/job/{jid}")
     return data
 
 
-def scan(ctx, full: bool):
+def scan(ctx, full: bool, name: str = NAME, base: str = BASE):
+    """One batch per region. Also used by jobup.ch, which runs the same search."""
     cfg = ctx.cfg
     c = cfg["center"]
-    src = cfg["sources"]["jobsch"]
-    found: dict[str, dict] = {}
+    src = cfg["sources"][name]
+    found: set[str] = set()
     for loc in src.get("locations", ["Zug"]):
+        batch: dict[str, dict] = {}
         for kw in cfg.get("keywords", []):
             for page in range(1, MAX_PAGES + 1):
                 q = urllib.parse.urlencode({"query": kw, "location": loc, "rows": ROWS, "page": page,
                                             "publication-date": min(int(cfg.get("max_age_days", 60)), 60)})
-                data, _ = ctx.http.json(f"{BASE}/search?{q}")
+                data, _ = ctx.http.json(f"{base}/search?{q}")
                 docs = data.get("documents") or []
-                for j in (parse(d) for d in docs):
+                for j in (parse(d, name) for d in docs):
                     if not j or j["key"] in found or not title_passes(j["title"], cfg):
                         continue
                     dist = km(c["lat"], c["lon"], j["lat"], j["lon"])
                     if dist is None or dist > cfg["radius_km"]:
                         continue
-                    found[j["key"]] = j
-                if len(docs) < ROWS or all(ctx.known(f"jobsch:{d.get('job_id')}") for d in docs):
+                    found.add(j["key"])
+                    batch[j["key"]] = j
+                if len(docs) < ROWS or all(ctx.known(f"{name}:{d.get('job_id')}") for d in docs):
                     break
-    out = []
-    for j in found.values():
-        if not ctx.known(j["key"]):          # full text only for new jobs
-            try:
-                det = detail(ctx, j["key"].split(":", 1)[1])
-                raw = det.get("template_text") or det.get("template") or ""
-                j["description"] = html_to_text(raw) or j["description"]
-                j["end_date"] = (det.get("publication_end_date") or "")[:10]
-            except NotFound:
-                continue
-        else:
-            j.pop("description", None)       # keep the full text stored earlier
-        out.append(j)
-    yield out
+        out = []
+        for j in batch.values():
+            if not ctx.known(j["key"]):          # full text only for new jobs
+                try:
+                    det = detail(ctx, j["key"].split(":", 1)[1], base)
+                    raw = det.get("template_text") or det.get("template") or ""
+                    j["description"] = html_to_text(raw) or j["description"]
+                    j["end_date"] = (det.get("publication_end_date") or "")[:10]
+                except NotFound:
+                    continue
+            else:
+                j.pop("description", None)       # keep the full text stored earlier
+            out.append(j)
+        yield out
 
 
-def check(ctx, job_id: str) -> bool | None:
+def check(ctx, job_id: str, base: str = BASE) -> bool | None:
     try:
-        d = detail(ctx, job_id)
+        d = detail(ctx, job_id, base)
     except NotFound:
         return False
     return bool(d.get("is_active", True))

@@ -1,4 +1,4 @@
-"""Command line: python -m jobscout run | scan-once SOURCE | rescore | set-password | stats"""
+"""Command line: python -m jobscout run | scan-once SOURCE | rescore | set-password | set-key SOURCE KEY.. | stats"""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,8 @@ import threading
 
 from . import config, db, scanner, web
 from .sources import ALL
+
+KEYS = {"jooble": ("api_key",), "adzuna": ("app_id", "app_key")}
 
 
 def main(argv=None) -> int:
@@ -21,6 +23,9 @@ def main(argv=None) -> int:
     one.add_argument("--full", action="store_true")
     sub.add_parser("rescore", help="score all stored jobs again (after groups.json changed)")
     sub.add_parser("set-password", help="set the website password")
+    key = sub.add_parser("set-key", help="save a site's free API key and switch the site on")
+    key.add_argument("source", choices=sorted(KEYS))
+    key.add_argument("values", nargs="+", help="jooble: KEY · adzuna: APP_ID APP_KEY")
     sub.add_parser("stats", help="jobs per source")
     a = p.parse_args(argv)
 
@@ -35,6 +40,15 @@ def main(argv=None) -> int:
         config.save(cfg)
         print("Password saved. Restart: systemctl restart jobscout")
         return 0
+    if a.cmd == "set-key":
+        fields = KEYS[a.source]
+        if len(a.values) != len(fields):
+            print(f"{a.source} needs: {' '.join(f.upper() for f in fields)}")
+            return 1
+        cfg["sources"][a.source].update(dict(zip(fields, a.values, strict=True)), enabled=True)
+        config.save(cfg)
+        print(f"{a.source} key saved and switched on. Restart: systemctl restart jobscout")
+        return 0
     con = db.connect(cfg["data_dir"])
     if a.cmd == "rescore":
         print(f"Rescored {scanner.rescore(cfg, con)} jobs.")
@@ -44,7 +58,7 @@ def main(argv=None) -> int:
     elif a.cmd == "scan-once":
         from .match import load_groups
         from .net import Http
-        ctx = scanner.Ctx(cfg, con, Http(cfg.get("request_delay_s", 3.0)), load_groups(cfg["cv_dir"]))
+        ctx = scanner.Ctx(cfg, con, Http(cfg.get("request_delay_s", 5.0)), load_groups(cfg["cv_dir"]))
         scanner.run_source(ctx, a.source, a.full)
         print(db.get_run(con, a.source))
     elif a.cmd == "run":

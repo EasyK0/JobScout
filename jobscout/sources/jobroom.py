@@ -13,13 +13,14 @@ from ..net import NotFound
 NAME = "jobroom"
 BASE = "https://www.job-room.ch/jobadservice/api/jobAdvertisements"
 PAGE_SIZE = 100
-MAX_PAGES = 400
+MAX_PAGES = 10_000 // PAGE_SIZE   # job-room answers 412 past the first 10,000 hits of one search
+WINDOW_DAYS = 7                   # full listing: read in windows of this many days, each under 10,000 hits
 
 
-def _body(cfg: dict) -> dict:
+def _body(cfg: dict, days: int | None = None) -> dict:
     c = cfg["center"]
     return {"workloadPercentageMin": 0, "workloadPercentageMax": 100, "permanent": None,
-            "companyName": None, "onlineSince": int(cfg.get("max_age_days", 60)),
+            "companyName": None, "onlineSince": days or int(cfg.get("max_age_days", 60)),
             "displayRestricted": False, "professionCodes": [], "keywords": [], "communalCodes": [],
             "cantonCodes": [],
             "radiusSearchRequest": {"geoPoint": {"lat": c["lat"], "lon": c["lon"]},
@@ -59,19 +60,50 @@ def parse(item: dict) -> dict | None:
     }
 
 
+def _search(ctx, body: dict, page: int, sort: str) -> tuple[list, dict]:
+    data, hdrs = ctx.http.json(f"{BASE}/_search?page={page}&size={PAGE_SIZE}&sort={sort}", data=body)
+    return data or [], {k.lower(): v for k, v in hdrs.items()}
+
+
+def _id(item: dict) -> str:
+    return str((item.get("jobAdvertisement") or item).get("id"))
+
+
 def scan(ctx, full: bool):
     """Yields one page of jobs at a time; sets ctx.complete when the whole listing was read."""
-    body = _body(ctx.cfg)
-    for page in range(MAX_PAGES):
-        data, _ = ctx.http.json(f"{BASE}/_search?page={page}&size={PAGE_SIZE}&sort=date_desc", data=body)
-        jobs = [j for j in (parse(x) for x in data or []) if j]
-        all_known = all(ctx.known(j["key"]) for j in jobs)
-        yield jobs
-        if len(data or []) < PAGE_SIZE:
-            ctx.complete = True
-            return
-        if not full and page > 0 and all_known:
-            return
+    cfg = ctx.cfg
+    if not full:                                  # newest first until a page holds only known jobs
+        body = _body(cfg)
+        for page in range(MAX_PAGES):
+            data, _ = _search(ctx, body, page, "date_desc")
+            jobs = [j for j in (parse(x) for x in data) if j]
+            all_known = all(ctx.known(j["key"]) for j in jobs)
+            yield jobs
+            if len(data) < PAGE_SIZE:
+                ctx.complete = True
+                return
+            if page > 0 and all_known:
+                return
+        return
+    # Full listing. One search serves only 10,000 hits, so the last max_age_days are read in growing
+    # windows (7, 14, 21... days), each oldest first, until it reaches jobs the window before already read.
+    days = int(cfg.get("max_age_days", 60))
+    _, hdrs = ctx.http.json(f"{BASE}/_search?page=0&size=1&sort=date_desc", data=_body(cfg, days))
+    ctx.total = int({k.lower(): v for k, v in hdrs.items()}.get("x-total-count") or 0) or None
+    seen: set[str] = set()
+    capped = False
+    for since in range(WINDOW_DAYS, days + WINDOW_DAYS, WINDOW_DAYS):
+        body = _body(cfg, min(since, days))
+        for page in range(MAX_PAGES):
+            data, _ = _search(ctx, body, page, "date_asc")
+            fresh = [x for x in data if _id(x) not in seen]
+            seen.update(_id(x) for x in data)
+            yield [j for j in (parse(x) for x in fresh) if j]
+            if len(data) < PAGE_SIZE or not fresh:
+                break
+        else:
+            capped = True                         # this window had over 10,000 new hits: listing not complete
+    ctx.complete = not capped
 
 
 def check(ctx, job_id: str) -> bool | None:

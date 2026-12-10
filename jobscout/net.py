@@ -1,4 +1,4 @@
-"""Polite HTTP with the standard library: one request at a time per host, a pause between them."""
+"""Polite HTTP with the standard library: a pause between two requests to the same host; hosts run side by side."""
 from __future__ import annotations
 
 import json
@@ -21,13 +21,17 @@ class Http:
         self.delay = delay_s
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
+        self.count = 0           # requests sent, for the live scan progress
 
     def _wait(self, host: str) -> None:
+        """Book the next free slot for this host, then sleep outside the lock so other sites go on."""
         with self._lock:
-            pause = self._last.get(host, 0) + self.delay - time.monotonic()
-            if pause > 0:
-                time.sleep(pause)
-            self._last[host] = time.monotonic()
+            slot = max(time.monotonic(), self._last.get(host, 0) + self.delay)
+            self._last[host] = slot
+        pause = slot - time.monotonic()
+        if pause > 0:
+            time.sleep(pause)
+
 
     def request(self, url: str, data=None, headers=None, method=None) -> tuple[bytes, dict]:
         hdrs = {"User-Agent": UA, "Accept-Language": "de-CH,de;q=0.9,en;q=0.8"}
@@ -38,6 +42,7 @@ class Http:
             hdrs["Content-Type"] = "application/json"
         for attempt in range(3):
             self._wait(urlsplit(url).hostname or "")
+            self.count += 1
             req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT) as r:

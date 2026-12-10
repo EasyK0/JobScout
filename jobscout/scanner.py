@@ -1,6 +1,7 @@
 """The 24/7 loop: run each source when it is due, store and score jobs, recheck the ones that went missing."""
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,14 @@ class Ctx:
         self.cfg, self.con, self.http, self.groups = cfg, con, http, groups
         self.lock = threading.Lock()
         self.complete = False
+        self.total: int | None = None     # jobs the listing holds, when the source knows it
+        self.progress: dict = {}
+
+    def report(self, **changes) -> None:
+        """Live scan progress for the website (meta 'progress', JSON)."""
+        self.progress.update(changes, requests=getattr(self.http, "count", 0) - self.progress.get("_req0", 0))
+        with self.lock:
+            db.set_meta(self.con, f"progress:{self.progress['source']}", json.dumps(self.progress))
 
     def known(self, key: str) -> bool:
         with self.lock:
@@ -59,13 +68,16 @@ def run_source(ctx: Ctx, name: str, full: bool, manual: bool = False) -> None:
     seen: set[str] = set()
     new = 0
     error = None
-    with ctx.lock:
-        db.set_meta(ctx.con, "scanning", f"{name}|{started}|{'full' if full else 'quick'}")
+    ctx.complete, ctx.total = False, None
+    ctx.progress = {"source": name, "kind": "full" if full else "quick", "started": started, "phase": "list",
+                    "_req0": getattr(ctx.http, "count", 0), "seen": 0, "new": 0, "checked": 0, "to_check": 0,
+                    "closed": 0}
+    ctx.report()
     try:
-        ctx.complete = False
         for batch in mod.scan(ctx, full):
             new += store(ctx, name, batch)
             seen.update(j["key"] for j in batch)
+            ctx.report(seen=len(seen), new=new, total=ctx.total)
         complete = ctx.complete
         if complete:
             with ctx.lock:
@@ -87,7 +99,7 @@ def run_source(ctx: Ctx, name: str, full: bool, manual: bool = False) -> None:
     closed = recheck(ctx, name)
     with ctx.lock:
         db.add_scan(ctx.con, name, started, full, manual, len(seen), new, closed, error)
-        db.set_meta(ctx.con, "scanning", None)
+        db.set_meta(ctx.con, f"progress:{name}", None)
 
 
 def recheck(ctx: Ctx, name: str) -> int:
@@ -100,7 +112,11 @@ def recheck(ctx: Ctx, name: str) -> int:
             "AND (missed >= ? OR last_checked < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)) "
             "ORDER BY missed DESC, last_checked LIMIT ?",
             (name, MISSED_BEFORE_CHECK, f"-{STALE_DAYS} days", CHECKS_PER_RUN)).fetchall()
-    for r in rows:
+    if ctx.progress:
+        ctx.report(phase="check", to_check=len(rows))
+    for i, r in enumerate(rows, 1):
+        if ctx.progress and i % 5 == 0:
+            ctx.report(checked=i, closed=closed)
         if r["missed"] < MISSED_BEFORE_CHECK and not _ago(r["last_seen"], days=STALE_DAYS):
             with ctx.lock:
                 db.mark_checked(ctx.con, r["key"])
@@ -137,20 +153,30 @@ def due(ctx: Ctx, name: str) -> tuple[bool, bool, bool]:
     return full or _ago(run.get("last_run"), minutes=src.get("every_min", 60)), full, False
 
 
-def loop(cfg: dict, con, stop: threading.Event | None = None) -> None:
-    stop = stop or threading.Event()
-    ctx = Ctx(cfg, con, Http(cfg.get("request_delay_s", 3.0)), load_groups(cfg["cv_dir"]))
-    log.info("scanner started, %d CV groups, sources: %s", len(ctx.groups),
-             ", ".join(n for n in ALL if cfg["sources"].get(n, {}).get("enabled")))
+def source_loop(ctx: Ctx, name: str, stop: threading.Event) -> None:
     while not stop.is_set():
-        for name in ALL:
-            want, full, manual = due(ctx, name)
-            if want and not stop.is_set():
-                run_source(ctx, name, full, manual)
-        with ctx.lock:
-            db.purge_closed(con, cfg.get("keep_closed_days", 30))
-            con.commit()
+        want, full, manual = due(ctx, name)
+        if want:
+            run_source(ctx, name, full, manual)
         stop.wait(10)
+
+
+def loop(cfg: dict, con, stop: threading.Event | None = None) -> None:
+    """Every site in its own thread with its own database connection, so sites scan side by side.
+    They share one Http, which keeps the pause between two requests to the same site."""
+    stop = stop or threading.Event()
+    http, groups = Http(cfg.get("request_delay_s", 5.0)), load_groups(cfg["cv_dir"])
+    log.info("scanner started, %d CV groups, sources: %s", len(groups),
+             ", ".join(n for n in ALL if cfg["sources"].get(n, {}).get("enabled")))
+    con.execute("DELETE FROM meta WHERE k LIKE 'progress:%'")   # left over from a restart mid-scan
+    con.commit()
+    for name in ALL:
+        ctx = Ctx(cfg, db.connect(cfg["data_dir"]), http, groups)
+        threading.Thread(target=source_loop, args=(ctx, name, stop), name=f"scan-{name}", daemon=True).start()
+    while not stop.is_set():
+        db.purge_closed(con, cfg.get("keep_closed_days", 30))
+        con.commit()
+        stop.wait(600)
 
 
 def rescore(cfg: dict, con) -> int:

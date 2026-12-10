@@ -19,7 +19,7 @@ DEFAULTS = {
     "center": {"name": "Zug", "lat": 47.1662, "lon": 8.5155},
     "radius_km": 40,
     "max_age_days": 60,
-    "request_delay_s": 3.0,
+    "request_delay_s": 5.0,      # pause between two requests to the same site
     "keep_closed_days": 30,
     # Same meaning as in cvbot's config.json.
     "keywords": ["IT support", "helpdesk", "service desk", "technical support", "junior developer",
@@ -33,6 +33,9 @@ DEFAULTS = {
         "jobroom": {"enabled": True, "every_min": 30, "full_every_h": 6},
         "jobsch": {"enabled": True, "every_min": 120,
                    "locations": ["Zug", "Luzern", "Zürich", "Schwyz", "Aargau"]},
+        "jobup": {"enabled": True, "every_min": 240,
+                  "locations": ["Zug", "Luzern", "Zürich", "Schwyz", "Aargau"]},
+        "jooble": {"enabled": False, "every_min": 180, "api_key": "", "host": "ch.jooble.org"},
         "adzuna": {"enabled": False, "every_min": 180, "app_id": "", "app_key": ""},
     },
 }
