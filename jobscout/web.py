@@ -1,0 +1,422 @@
+"""The website: standard-library HTTP server, server-rendered pages, one password.
+
+Meant to be reached only over Tailscale (it listens on 127.0.0.1 or the Tailscale address).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import json
+import os
+import secrets
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import __version__, db
+from .match import load_groups
+
+PER_PAGE = 50
+SESSION_DAYS = 30
+TABS = [("new", "New"), ("open", "All open"), ("saved", "Saved"), ("applied", "Applied"),
+        ("closed", "Closed"), ("hidden", "Hidden")]
+SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "adzuna": "Adzuna"}
+
+
+def e(x) -> str:
+    return html.escape("" if x is None else str(x), quote=True)
+
+
+# ---------------------------------------------------------------- password
+def hash_password(pw: str, iterations: int = 300_000) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, iterations)
+    return f"pbkdf2${iterations}${salt.hex()}${h.hex()}"
+
+
+def check_password(pw: str, stored: str) -> bool:
+    try:
+        _, it, salt, h = stored.split("$")
+        got = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), int(it))
+        return hmac.compare_digest(got.hex(), h)
+    except (ValueError, AttributeError):
+        return False
+
+
+# ---------------------------------------------------------------- queries
+def list_jobs(con, f: dict, cfg: dict) -> tuple[list[dict], int]:
+    where, args = [], []
+    tab = f.get("tab", "new")
+    if tab == "closed":
+        where.append("j.closed_at IS NOT NULL")
+    else:
+        where.append("j.closed_at IS NULL")
+    if tab in ("saved", "applied", "hidden"):
+        where.append("s.state = ?")
+        args.append(tab)
+    elif tab in ("new", "open"):
+        where.append("(s.state IS NULL OR s.state = 'saved')")
+    if tab == "new":
+        where.append("j.first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 days')")
+    if f.get("km"):
+        where.append("j.km IS NOT NULL AND j.km <= ?")
+        args.append(float(f["km"]))
+    if f.get("min"):
+        where.append("j.best_score >= ?")
+        args.append(int(f["min"]))
+    if f.get("group"):
+        where.append("j.best_group = ?")
+        args.append(f["group"])
+    if f.get("source"):
+        where.append("j.source = ?")
+        args.append(f["source"])
+    if f.get("perm") in ("0", "1"):
+        where.append("j.permanent = ?")
+        args.append(int(f["perm"]))
+    if f.get("days"):
+        where.append("j.posted >= date('now', ?)")
+        args.append(f"-{int(f['days'])} days")
+    if not f.get("german"):
+        where.append("j.german_required = 0")
+    if not f.get("alltitles"):
+        where.append("j.title_ok = 1")
+    words = [w.strip() for w in (f.get("q") or "").split(",") if w.strip()]
+    if words:
+        where.append("(" + " OR ".join("(j.title LIKE ? OR j.description LIKE ?)" for _ in words) + ")")
+        for w in words:
+            args += [f"%{w}%", f"%{w}%"]
+    for w in [w.strip() for w in (f.get("ex") or "").split(",") if w.strip()]:
+        where.append("j.title NOT LIKE ?")
+        args.append(f"%{w}%")
+    sql_where = " AND ".join(where)
+    order = {"score": "best_score DESC, posted DESC", "date": "posted DESC, best_score DESC",
+             "km": "km IS NULL, km, best_score DESC"}.get(f.get("sort", "score"), "best_score DESC")
+    base = (f"FROM jobs j LEFT JOIN states s ON s.dup_key = j.dup_key WHERE {sql_where}")
+    total = con.execute(f"SELECT COUNT(DISTINCT j.dup_key) {base}", args).fetchone()[0]
+    page = max(1, int(f.get("page") or 1))
+    rows = con.execute(
+        f"SELECT j.*, MAX(j.best_score) AS best_score, s.state AS state, "
+        f"GROUP_CONCAT(DISTINCT j.source) AS sources, GROUP_CONCAT(j.url, ' ') AS urls "
+        f"{base} GROUP BY j.dup_key ORDER BY {order} LIMIT ? OFFSET ?",
+        (*args, PER_PAGE, (page - 1) * PER_PAGE)).fetchall()
+    return [dict(r) for r in rows], total
+
+
+# ---------------------------------------------------------------- page parts
+CSS = """
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f4f5f7;color:#111827}
+a{color:#1d4ed8}header{background:#111827;color:#f9fafb;padding:12px 24px;display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+.logo{font-weight:700;font-size:21px}.logo span{color:#93c5fd;font-weight:500}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav a{color:#d1d5db;padding:10px 12px;border-radius:8px;text-decoration:none;font-size:14px}
+nav a.on{background:#1f2937;color:#fff;font-weight:600}.status{margin-left:auto;font-size:13px;color:#d1d5db}
+.wrap{max-width:1360px;margin:0 auto;padding:20px 24px;display:flex;flex-wrap:wrap;gap:20px}
+aside{flex:1 1 250px;max-width:290px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;align-self:flex-start}
+aside label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}aside input[type=text],aside select{width:100%;font:inherit;font-size:14px;padding:9px 10px;border:1px solid #d1d5db;border-radius:8px;background:#fff}
+aside .check{font-weight:400;font-size:14px;display:flex;gap:8px;align-items:center;margin:8px 0}
+main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:26px}.muted{color:#4b5563;font-size:14px}
+.tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid #e5e7eb}.tabs a{padding:10px 12px;text-decoration:none;color:#4b5563;font-size:14px}
+.tabs a.on{color:#1d4ed8;font-weight:600;border-bottom:2px solid #1d4ed8}
+.job{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:18px}
+.job .l{flex:999 1 340px;min-width:0;display:flex;flex-direction:column;gap:7px}.job h2{margin:0;font-size:17px}.job h2 a{color:#111827;text-decoration:none}
+.cvbox{flex:1 1 230px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:12px;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.pct{font-size:22px;font-weight:700;color:#1d4ed8}.bar{height:6px;background:#e5e7eb;border-radius:3px}.bar div{height:6px;background:#1d4ed8;border-radius:3px}
+.tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:6px;background:#f3f4f6;margin-right:4px}
+.new{background:#dbeafe;color:#1e3a8a;font-weight:600}.open{background:#dcfce7;color:#166534}.closed{background:#fee2e2;color:#991b1b}.de{background:#fef3c7;color:#92400e}
+.has{color:#166534}.miss{color:#9a3412}
+.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{font:inherit;font-size:13px;padding:9px 12px;border-radius:8px;border:1px solid #d1d5db;background:#fff;color:#374151;text-decoration:none;cursor:pointer}
+.btn.pri{background:#1d4ed8;border-color:#1d4ed8;color:#fff;font-weight:600}
+.box{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid #e5e7eb}
+pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5}
+"""
+
+
+def page(title: str, body: str, active: str = "", status: str = "") -> bytes:
+    nav = "".join(f'<a href="{href}" class="{"on" if key == active else ""}">{label}</a>'
+                  for key, href, label in (("jobs", "/", "Jobs"), ("cvs", "/cvs", "My CVs"),
+                                           ("sources", "/sources", "Sources")))
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{e(title)} · JobScout</title><style>{CSS}</style></head><body>'
+            f'<header><div class="logo">JobScout <span>Zug</span></div><nav>{nav}</nav>'
+            f'<div class="status">{status}</div></header>{body}</body></html>').encode()
+
+
+def status_line(con) -> str:
+    rows = con.execute("SELECT last_ok FROM runs ORDER BY last_ok DESC LIMIT 1").fetchone()
+    n = con.execute("SELECT COUNT(DISTINCT dup_key) FROM jobs WHERE closed_at IS NULL").fetchone()[0]
+    last = rows["last_ok"][11:16] + " UTC" if rows and rows["last_ok"] else "not yet"
+    return f"{n} open jobs · last scan {e(last)}"
+
+
+def job_card(j: dict, groups: dict, back: str) -> str:
+    scores = json.loads(j.get("scores") or "{}")
+    gid = j.get("best_group")
+    g = groups.get(gid) if gid else None
+    pct, hits, missing = scores.get(gid, [0, [], []]) if gid else (0, [], [])
+    others = sorted(((v[0], k) for k, v in scores.items() if k != gid and v[0] > 0), reverse=True)[:3]
+    oth = " · ".join(f"{e(groups[k]['name'] if k in groups else k)} {p}%" for p, k in others) or "none"
+    badges = []
+    if j.get("first_seen", "") >= time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 172800)):
+        badges.append('<span class="tag new">NEW</span>')
+    if j.get("closed_at"):
+        badges.append(f'<span class="tag closed">Closed {e(j["closed_at"][:10])}</span>')
+    else:
+        badges.append(f'<span class="tag open">Open · checked {e((j.get("last_checked") or "")[:10])}</span>')
+    if j.get("german_required"):
+        badges.append(f'<span class="tag de" title="{e(j.get("german_note"))}">Good German asked</span>')
+    if j.get("state"):
+        badges.append(f'<span class="tag">{e(j["state"].capitalize())}</span>')
+    src = " + ".join(SOURCE_NAMES.get(s, s) for s in (j.get("sources") or "").split(","))
+    facts = " · ".join(x for x in (e(j.get("company")), e(j.get("place")),
+                                   f"<strong>{j['km']:.0f} km</strong>" if j.get("km") is not None else "",
+                                   e(j.get("workload")),
+                                   {1: "permanent", 0: "temporary"}.get(j.get("permanent"), "")) if x)
+    key = urllib.parse.quote(j["key"], safe="")
+    dk = e(j["dup_key"])
+    cv = ""
+    if g:
+        pdf = (f'<a class="btn" href="/cv/{urllib.parse.quote(g["pdf"])}">Download CV</a>' if g.get("pdf") else "")
+        cv = (f'<div class="cvbox"><div style="display:flex;justify-content:space-between"><b>BEST CV</b>'
+              f'<span class="pct">{pct}%</span></div><div style="font-size:14px;font-weight:600">{e(g["name"])}</div>'
+              f'<div class="bar"><div style="width:{pct}%"></div></div>'
+              f'<div class="has"><b>Has:</b> {e(", ".join(hits[:10]))}</div>'
+              f'<div class="miss"><b>Missing:</b> {e(", ".join(missing))}</div>'
+              f'<div class="muted" style="font-size:12px">Other CVs: {oth}</div>{pdf}</div>')
+    else:
+        cv = '<div class="cvbox"><b>No CV group matches</b><span class="muted">No keywords from groups.json found.</span></div>'
+    actions = "".join(
+        f'<form method="post" action="/state" style="display:inline"><input type="hidden" name="k" value="{dk}">'
+        f'<input type="hidden" name="s" value="{s}"><input type="hidden" name="back" value="{e(back)}">'
+        f'<button class="btn">{label}</button></form>'
+        for s, label in (("saved", "Save"), ("applied", "Mark applied"), ("hidden", "Hide"), ("", "Reset"))
+        if s != j.get("state") and (s or j.get("state")))
+    return (f'<article class="job"><div class="l"><div>{"".join(badges)}<span class="muted" style="font-size:12px">'
+            f'Posted {e(j.get("posted"))}</span></div><h2><a href="/job/{key}">{e(j["title"])}</a></h2>'
+            f'<div style="font-size:14px;color:#374151">{facts}</div><div><span class="tag">{e(src)}</span></div>'
+            f'<div class="btns"><a class="btn pri" href="{e(j.get("url"))}" target="_blank" rel="noopener">Open offer</a>'
+            f'<a class="btn" href="/job/{key}">Details</a>{actions}</div></div>{cv}</article>')
+
+
+def jobs_page(con, cfg, groups, f: dict, back: str) -> bytes:
+    jobs, total = list_jobs(con, f, cfg)
+    tab = f.get("tab", "new")
+
+    def link(**kw):
+        q = {k: v for k, v in f.items() if v and k != "page"}
+        q.update(kw)
+        return "/?" + urllib.parse.urlencode({k: v for k, v in q.items() if v})
+
+    tabs = "".join(f'<a class="{"on" if t == tab else ""}" href="{e(link(tab=t))}">{label}</a>' for t, label in TABS)
+    gopts = "".join(f'<option value="{e(k)}" {"selected" if f.get("group") == k else ""}>{e(g["name"])}</option>'
+                    for k, g in groups.items())
+    sopts = "".join(f'<option value="{k}" {"selected" if f.get("source") == k else ""}>{v}</option>'
+                    for k, v in SOURCE_NAMES.items())
+
+    def sel(name, opts, cur):
+        return "".join(f'<option value="{v}" {"selected" if cur == v else ""}>{label}</option>' for v, label in opts)
+
+    filters = (
+        f'<aside><form method="get" action="/"><input type="hidden" name="tab" value="{e(tab)}"><b>Filters</b>'
+        f'<label for="km">Max distance from {e(cfg["center"]["name"])} (km)</label>'
+        f'<input type="text" id="km" name="km" inputmode="numeric" value="{e(f.get("km", ""))}" placeholder="{cfg["radius_km"]}">'
+        f'<label for="q">Keywords (comma separated)</label><input type="text" id="q" name="q" value="{e(f.get("q"))}">'
+        f'<label for="ex">Exclude in title</label><input type="text" id="ex" name="ex" value="{e(f.get("ex"))}">'
+        f'<label for="group">CV group</label><select id="group" name="group"><option value="">All groups</option>{gopts}</select>'
+        f'<label for="min">Min. CV match %</label><input type="text" id="min" name="min" inputmode="numeric" value="{e(f.get("min", ""))}">'
+        f'<label for="perm">Contract</label><select id="perm" name="perm">{sel("perm", [("", "Any"), ("1", "Permanent"), ("0", "Temporary")], f.get("perm", ""))}</select>'
+        f'<label for="days">Posted within</label><select id="days" name="days">{sel("days", [("", "Any time"), ("1", "1 day"), ("3", "3 days"), ("7", "7 days"), ("14", "14 days"), ("30", "30 days")], f.get("days", ""))}</select>'
+        f'<label for="source">Source</label><select id="source" name="source"><option value="">All</option>{sopts}</select>'
+        f'<label for="sort">Sort</label><select id="sort" name="sort">{sel("sort", [("score", "Best CV match"), ("date", "Newest"), ("km", "Nearest")], f.get("sort", "score"))}</select>'
+        f'<label class="check"><input type="checkbox" name="german" value="1" {"checked" if f.get("german") else ""}> Show jobs asking for good German</label>'
+        f'<label class="check"><input type="checkbox" name="alltitles" value="1" {"checked" if f.get("alltitles") else ""}> Ignore title filters (senior, lead...)</label>'
+        f'<div class="btns" style="margin-top:12px"><button class="btn pri">Apply</button><a class="btn" href="/?tab={e(tab)}">Clear</a></div>'
+        f'</form></aside>')
+    cards = "".join(job_card(j, groups, back) for j in jobs) or '<div class="box muted">No jobs match these filters yet.</div>'
+    pg = int(f.get("page") or 1)
+    more = ""
+    if total > pg * PER_PAGE:
+        more = f'<a class="btn" href="{e(link(page=str(pg + 1)))}">Next {PER_PAGE}</a>'
+    if pg > 1:
+        more = f'<a class="btn" href="{e(link(page=str(pg - 1)))}">Previous</a> ' + more
+    body = (f'<div class="wrap">{filters}<main><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">'
+            f'<h1>Jobs around {e(cfg["center"]["name"])}</h1><span class="muted">{total} jobs</span></div>'
+            f'<div class="tabs">{tabs}</div>{cards}<div class="btns">{more}</div></main></div>')
+    return page("Jobs", body, "jobs", status_line(con))
+
+
+def job_page(con, groups, key: str) -> bytes | None:
+    j = con.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
+    if not j:
+        return None
+    j = dict(j)
+    same = con.execute("SELECT source, url, closed_at FROM jobs WHERE dup_key=?", (j["dup_key"],)).fetchall()
+    scores = json.loads(j.get("scores") or "{}")
+    rows = "".join(f'<tr><td>{e(groups[k]["name"] if k in groups else k)}</td><td><b>{v[0]}%</b></td>'
+                   f'<td class="has">{e(", ".join(v[1]))}</td><td class="miss">{e(", ".join(v[2]))}</td></tr>'
+                   for k, v in sorted(scores.items(), key=lambda kv: -kv[1][0]))
+    links = "".join(f'<li><a href="{e(s["url"])}" target="_blank" rel="noopener">{e(SOURCE_NAMES.get(s["source"], s["source"]))}</a>'
+                    f'{" (closed)" if s["closed_at"] else ""}</li>' for s in same)
+    german = (f'<p class="tag de">Good German asked: {e(j["german_note"])}</p>' if j["german_required"] else "")
+    body = (f'<div class="wrap"><main><a href="javascript:history.back()">Back</a><h1>{e(j["title"])}</h1>'
+            f'<div class="muted">{e(j["company"])} · {e(j["place"])} · '
+            f'{"" if j["km"] is None else str(round(j["km"])) + " km · "}{e(j["workload"])} · posted {e(j["posted"])}'
+            f'{" · ends " + e(j["end_date"]) if j["end_date"] else ""}</div>{german}'
+            f'<div class="box"><b>Found on</b><ul>{links}</ul></div>'
+            f'<div class="box"><b>CV groups</b><table><tr><th>Group</th><th>Match</th><th>Has</th><th>Missing</th></tr>{rows}</table></div>'
+            f'<div class="box"><b>Job ad</b><pre>{e(j["description"])}</pre></div></main></div>')
+    return page(j["title"], body, "jobs", status_line(con))
+
+
+def cvs_page(con, cfg, groups) -> bytes:
+    counts = dict(con.execute("SELECT best_group, COUNT(DISTINCT dup_key) FROM jobs WHERE closed_at IS NULL "
+                              "AND title_ok=1 AND german_required=0 GROUP BY best_group").fetchall())
+    cards = "".join(
+        f'<section class="box"><h2 style="margin:0 0 6px;font-size:18px">{e(g["name"])}</h2>'
+        f'<div class="muted">Best CV for <b>{counts.get(k, 0)}</b> open jobs · <a href="/?tab=open&amp;group={e(k)}">show them</a></div>'
+        f'<p style="font-size:12px;font-weight:600;color:#4b5563;margin:12px 0 4px">TITLE KEYWORDS</p><div style="font-size:13px">{e(" · ".join(g["title_keywords"]))}</div>'
+        f'<p style="font-size:12px;font-weight:600;color:#4b5563;margin:12px 0 4px">DESCRIPTION KEYWORDS</p><div style="font-size:13px">{e(" · ".join(x.strip() for x in g["desc_keywords"]))}</div>'
+        f'<div class="btns" style="margin-top:12px">'
+        + (f'<a class="btn pri" href="/cv/{urllib.parse.quote(g["pdf"])}">Download PDF</a>' if g.get("pdf") else '<span class="muted">No PDF found</span>')
+        + '</div></section>' for k, g in groups.items())
+    if not groups:
+        cards = (f'<div class="box">No CV groups yet. Put cvbot\'s groups.json and the CV PDFs in '
+                 f'<code>{e(cfg["cv_dir"])}</code> (the CV upload .bat does this).</div>')
+    body = (f'<div class="wrap"><main><h1>My CVs</h1><div class="muted">Your CV groups from cvbot (groups.json). '
+            f'Every job is scored against each group: a title keyword is 10 points, a description keyword 2. '
+            f'To change keywords, edit groups.json in INFO and upload it again.</div><div class="grid">{cards}</div></main></div>')
+    return page("My CVs", body, "cvs", status_line(con))
+
+
+def sources_page(con, cfg) -> bytes:
+    rows = ""
+    for name, label in SOURCE_NAMES.items():
+        r = db.get_run(con, name)
+        src = cfg["sources"].get(name, {})
+        n = con.execute("SELECT COUNT(*), SUM(closed_at IS NOT NULL) FROM jobs WHERE source=?", (name,)).fetchone()
+        rows += (f'<tr><td>{label}</td><td>{"on" if src.get("enabled") else "off"}</td>'
+                 f'<td>every {src.get("every_min", "-")} min</td><td>{e(r.get("last_ok") or "-")}</td>'
+                 f'<td>{n[0] or 0} ({n[1] or 0} closed)</td><td class="miss">{e(r.get("last_error") or "")}</td></tr>')
+    body = (f'<div class="wrap"><main><h1>Sources</h1><div class="box"><table><tr><th>Source</th><th>State</th>'
+            f'<th>Scan</th><th>Last OK scan (UTC)</th><th>Jobs stored</th><th>Last error</th></tr>{rows}</table></div>'
+            f'<div class="muted">JobScout {__version__}. LinkedIn, Indeed and jobup come later through alert e-mails.</div></main></div>')
+    return page("Sources", body, "sources", status_line(con))
+
+
+def login_page(msg: str = "") -> bytes:
+    body = (f'<div class="wrap"><main style="max-width:380px"><h1>Sign in</h1>'
+            f'<form method="post" action="/login" class="box"><label for="pw" style="font-size:13px;font-weight:600">Password</label>'
+            f'<input id="pw" type="password" name="pw" autofocus style="width:100%;font:inherit;padding:10px;margin:8px 0 12px;border:1px solid #d1d5db;border-radius:8px">'
+            f'<button class="btn pri">Sign in</button><p class="miss">{e(msg)}</p></form></main></div>')
+    return page("Sign in", body)
+
+
+# ---------------------------------------------------------------- server
+class App:
+    def __init__(self, cfg: dict, con):
+        self.cfg, self.con = cfg, con
+        self.sessions: dict[str, float] = {}
+        self.lock = threading.Lock()
+
+    def groups(self) -> dict:
+        return load_groups(self.cfg["cv_dir"]) if os.path.isdir(self.cfg["cv_dir"]) else {}
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "JobScout"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, code: int, body: bytes = b"", ctype="text/html; charset=utf-8", headers=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _redirect(self, to: str, headers=None):
+            h = {"Location": to if to.startswith("/") and not to.startswith("//") else "/"}
+            h.update(headers or {})
+            self._send(303, b"", headers=h)
+
+        def _authed(self) -> bool:
+            if not app.cfg.get("password_hash"):
+                return True     # no password set yet: install.sh asks for one
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "js":
+                    with app.lock:
+                        return app.sessions.get(v, 0) > time.time()
+            return False
+
+        def _form(self) -> dict:
+            n = min(int(self.headers.get("Content-Length") or 0), 10000)
+            return dict(urllib.parse.parse_qsl(self.rfile.read(n).decode()))
+
+        def do_GET(self):
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/login":
+                return self._send(200, login_page())
+            if not self._authed():
+                return self._redirect("/login")
+            f = dict(urllib.parse.parse_qsl(url.query))
+            with app.lock:
+                con = app.con
+                try:
+                    if url.path == "/":
+                        return self._send(200, jobs_page(con, app.cfg, app.groups(), f, self.path))
+                    if url.path.startswith("/job/"):
+                        body = job_page(con, app.groups(), urllib.parse.unquote(url.path[5:]))
+                        return self._send(200, body) if body else self._send(404, page("Not found", "<p>Not found</p>"))
+                    if url.path == "/cvs":
+                        return self._send(200, cvs_page(con, app.cfg, app.groups()))
+                    if url.path == "/sources":
+                        return self._send(200, sources_page(con, app.cfg))
+                except (ValueError, TypeError):
+                    return self._send(400, page("Bad filter", '<div class="wrap">A filter value is not a number.</div>'))
+            if url.path.startswith("/cv/"):
+                name = os.path.basename(urllib.parse.unquote(url.path[4:]))
+                path = os.path.join(app.cfg["cv_dir"], name)
+                if name.lower().endswith(".pdf") and os.path.isfile(path):
+                    with open(path, "rb") as fh:
+                        return self._send(200, fh.read(), "application/pdf",
+                                          {"Content-Disposition": f'attachment; filename="{name}"'})
+            self._send(404, page("Not found", '<div class="wrap">Not found</div>'))
+
+        def do_POST(self):
+            url = urllib.parse.urlsplit(self.path)
+            form = self._form()
+            if url.path == "/login":
+                if check_password(form.get("pw", ""), app.cfg.get("password_hash", "")):
+                    tok = secrets.token_urlsafe(32)
+                    with app.lock:
+                        app.sessions[tok] = time.time() + SESSION_DAYS * 86400
+                    return self._redirect("/", {"Set-Cookie": f"js={tok}; Path=/; HttpOnly; SameSite=Strict; "
+                                                              f"Max-Age={SESSION_DAYS * 86400}"})
+                time.sleep(1.5)
+                return self._send(401, login_page("Wrong password."))
+            if not self._authed():
+                return self._redirect("/login")
+            if url.path == "/state":
+                with app.lock:
+                    db.set_state(app.con, form.get("k", ""), form.get("s") or None)
+                return self._redirect(form.get("back") or "/")
+            self._send(404, b"")
+
+    return Handler
+
+
+def serve(cfg: dict, con) -> ThreadingHTTPServer:
+    app = App(cfg, con)
+    srv = ThreadingHTTPServer((cfg["listen_host"], int(cfg["listen_port"])), make_handler(app))
+    return srv

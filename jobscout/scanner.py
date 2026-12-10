@@ -1,0 +1,150 @@
+"""The 24/7 loop: run each source when it is due, store and score jobs, recheck the ones that went missing."""
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import UTC, datetime, timedelta
+
+from . import db
+from .geo import km
+from .match import evaluate, load_groups, title_passes
+from .net import Http
+from .sources import ALL
+
+log = logging.getLogger("jobscout.scan")
+MISSED_BEFORE_CHECK = 2        # full listings in a row without a job before it gets a direct check
+STALE_DAYS = 1                 # open jobs not seen for this long get a direct check (sources without full listing)
+CHECKS_PER_RUN = 60
+NO_DETAIL_CLOSE_DAYS = 4       # sources without a detail API: not seen this long = closed
+
+
+class Ctx:
+    def __init__(self, cfg: dict, con, http: Http, groups: dict):
+        self.cfg, self.con, self.http, self.groups = cfg, con, http, groups
+        self.lock = threading.Lock()
+        self.complete = False
+
+    def known(self, key: str) -> bool:
+        with self.lock:
+            return db.known(self.con, key)
+
+
+def _ago(stamp: str | None, **delta) -> bool:
+    if not stamp:
+        return True
+    t = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    return datetime.now(UTC) - t >= timedelta(**delta)
+
+
+def store(ctx: Ctx, source: str, jobs: list[dict]) -> int:
+    c = ctx.cfg["center"]
+    new = 0
+    with ctx.lock:
+        for j in jobs:
+            j["source"] = source
+            j["km"] = km(c["lat"], c["lon"], j.get("lat"), j.get("lon"))
+            j["german_level"] = int(bool(j.pop("german_level_required", False)))
+            j["title_ok"] = int(title_passes(j["title"], ctx.cfg))
+            if "description" in j:
+                evaluate(j, ctx.groups, bool(j["german_level"]))
+            j.pop("apply_url", None)
+            new += db.upsert(ctx.con, j)
+        ctx.con.commit()
+    return new
+
+
+def run_source(ctx: Ctx, name: str, full: bool) -> None:
+    mod = ALL[name]
+    started = db.now()
+    try:
+        ctx.complete = False
+        seen: set[str] = set()
+        new = 0
+        for batch in mod.scan(ctx, full):
+            new += store(ctx, name, batch)
+            seen.update(j["key"] for j in batch)
+        complete = ctx.complete
+        if complete:
+            with ctx.lock:
+                rows = ctx.con.execute("SELECT key FROM jobs WHERE source=? AND closed_at IS NULL",
+                                       (name,)).fetchall()
+                for r in rows:
+                    if r["key"] not in seen:
+                        ctx.con.execute("UPDATE jobs SET missed=missed+1 WHERE key=?", (r["key"],))
+                ctx.con.commit()
+        fields = {"last_run": started, "last_ok": db.now(), "last_error": None, "found": len(seen)}
+        if full:
+            fields["last_full"] = started
+        db.set_run(ctx.con, name, **fields)
+        log.info("%s: %d jobs, %d new%s", name, len(seen), new, " (full listing)" if complete else "")
+    except Exception as e:  # noqa: BLE001  one broken source must never stop the others
+        log.warning("%s failed: %s: %s", name, e.__class__.__name__, str(e)[:200])
+        db.set_run(ctx.con, name, last_run=started, last_error=f"{e.__class__.__name__}: {str(e)[:200]}")
+    recheck(ctx, name)
+
+
+def recheck(ctx: Ctx, name: str) -> None:
+    mod = ALL[name]
+    with ctx.lock:
+        rows = ctx.con.execute(
+            "SELECT key, missed, last_seen, last_checked FROM jobs WHERE source=? AND closed_at IS NULL "
+            "AND (missed >= ? OR last_checked < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)) "
+            "ORDER BY missed DESC, last_checked LIMIT ?",
+            (name, MISSED_BEFORE_CHECK, f"-{STALE_DAYS} days", CHECKS_PER_RUN)).fetchall()
+    for r in rows:
+        if r["missed"] < MISSED_BEFORE_CHECK and not _ago(r["last_seen"], days=STALE_DAYS):
+            with ctx.lock:
+                db.mark_checked(ctx.con, r["key"])
+                ctx.con.commit()
+            continue
+        try:
+            state = mod.check(ctx, r["key"].split(":", 1)[1])
+        except Exception as e:  # noqa: BLE001  a failed check just waits for the next run
+            log.info("check %s failed: %s", r["key"], e)
+            continue
+        with ctx.lock:
+            if state is False or (state is None and _ago(r["last_seen"], days=NO_DETAIL_CLOSE_DAYS)):
+                db.close(ctx.con, r["key"])
+            else:
+                db.mark_checked(ctx.con, r["key"])
+            ctx.con.commit()
+
+
+def due(ctx: Ctx, name: str) -> tuple[bool, bool]:
+    src = ctx.cfg["sources"].get(name, {})
+    if not src.get("enabled"):
+        return False, False
+    run = db.get_run(ctx.con, name)
+    full_h = src.get("full_every_h")
+    full = bool(full_h) and _ago(run.get("last_full"), hours=full_h)
+    return full or _ago(run.get("last_run"), minutes=src.get("every_min", 60)), full
+
+
+def loop(cfg: dict, con, stop: threading.Event | None = None) -> None:
+    stop = stop or threading.Event()
+    ctx = Ctx(cfg, con, Http(cfg.get("request_delay_s", 3.0)), load_groups(cfg["cv_dir"]))
+    log.info("scanner started, %d CV groups, sources: %s", len(ctx.groups),
+             ", ".join(n for n in ALL if cfg["sources"].get(n, {}).get("enabled")))
+    while not stop.is_set():
+        for name in ALL:
+            want, full = due(ctx, name)
+            if want and not stop.is_set():
+                run_source(ctx, name, full)
+        with ctx.lock:
+            db.purge_closed(con, cfg.get("keep_closed_days", 30))
+            con.commit()
+        stop.wait(60)
+
+
+def rescore(cfg: dict, con) -> int:
+    """Score every stored job again, for example after groups.json changed."""
+    groups = load_groups(cfg["cv_dir"])
+    rows = con.execute("SELECT key, title, description, german_level FROM jobs").fetchall()
+    for r in rows:
+        j = evaluate({"title": r["title"], "description": r["description"] or ""}, groups, bool(r["german_level"]))
+        con.execute("UPDATE jobs SET best_group=?, best_score=?, scores=?, german_required=?, german_note=?, "
+                    "title_ok=? WHERE key=?", (j["best_group"], j["best_score"], j["scores"], j["german_required"],
+                                               j["german_note"], int(title_passes(r["title"], cfg)), r["key"]))
+    con.commit()
+    return len(rows)
+
