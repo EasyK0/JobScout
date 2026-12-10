@@ -20,13 +20,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, db
 from .match import load_groups
+from .summary import summarize
 
 PER_PAGE = 50
 SESSION_DAYS = 30
 TABS = [("new", "New"), ("open", "All open"), ("saved", "Saved"), ("applied", "Applied"),
         ("closed", "Closed"), ("hidden", "Hidden")]
 SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "jobup": "jobup.ch", "jooble": "Jooble", "adzuna": "Adzuna"}
-NEEDS_KEY = ("jooble", "adzuna")
+NEEDS_KEY = ("adzuna",)
 
 
 def e(x) -> str:
@@ -203,6 +204,19 @@ def status_line(con) -> str:
     return f"{n} open jobs · last scan {e(last)}"
 
 
+def in_short(j: dict) -> str:
+    """English summary lines (summary.py) for a job card or page."""
+    parts = summarize(j.get("title", ""), j.get("description") or "", bool(j.get("german_required")))
+    return "".join(f'<div style="font-size:13px"><span class="muted">{k}:</span> {e(", ".join(v))}</div>'
+                   for k, v in parts.items())
+
+
+def translate_link(j: dict) -> str:
+    text = f'{j.get("title", "")}\n\n{j.get("description") or ""}'[:1800]
+    return ("https://translate.google.com/?sl=auto&tl=en&op=translate&"
+            + urllib.parse.urlencode({"text": text}))
+
+
 def job_card(j: dict, groups: dict, back: str) -> str:
     scores = json.loads(j.get("scores") or "{}")
     gid = j.get("best_group")
@@ -247,7 +261,7 @@ def job_card(j: dict, groups: dict, back: str) -> str:
         if s != j.get("state") and (s or j.get("state")))
     return (f'<article class="job"><div class="l"><div>{"".join(badges)}<span class="muted" style="font-size:12px">'
             f'Posted {e(j.get("posted"))}</span></div><h2><a href="/job/{key}">{e(j["title"])}</a></h2>'
-            f'<div class="facts">{facts}</div><div><span class="tag">{e(src)}</span></div>'
+            f'<div class="facts">{facts}</div>{in_short(j)}<div><span class="tag">{e(src)}</span></div>'
             f'<div class="btns"><a class="btn pri" href="{e(j.get("url"))}" target="_blank" rel="noopener">Open offer</a>'
             f'<a class="btn" href="/job/{key}">Details</a>{actions}</div></div>{cv}</article>')
 
@@ -316,6 +330,9 @@ def job_page(con, groups, key: str) -> bytes | None:
             f'<div class="muted">{e(j["company"])} · {e(j["place"])} · '
             f'{"" if j["km"] is None else str(round(j["km"])) + " km · "}{e(j["workload"])} · posted {e(j["posted"])}'
             f'{" · ends " + e(j["end_date"]) if j["end_date"] else ""}</div>{german}'
+            f'<div class="box"><b>In short (English)</b>{in_short(j) or "<div class=muted>Nothing recognised.</div>"}'
+            f'<div class="btns" style="margin-top:10px"><a class="btn" href="{e(translate_link(j))}" target="_blank" '
+            f'rel="noopener noreferrer">Read the whole ad in English (Google Translate)</a></div></div>'
             f'<div class="box"><b>Found on</b><ul>{links}</ul></div>'
             f'<div class="box"><b>CV groups</b><table><tr><th>Group</th><th>Match</th><th>Has</th><th>Missing</th></tr>{rows}</table></div>'
             f'<div class="box"><b>Job ad</b><pre>{e(j["description"])}</pre></div></main></div>')

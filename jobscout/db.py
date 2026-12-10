@@ -109,6 +109,16 @@ def upsert(con: sqlite3.Connection, job: dict) -> bool:
     return True
 
 
+def place_coords(con: sqlite3.Connection, place: str) -> tuple[float, float] | None:
+    """Coordinates of a place name ("Baar ZG" or "Baar") taken from jobs of other sites."""
+    town = re.sub(r"\s+[A-Z]{2}$", "", (place or "").strip())
+    if not town:
+        return None
+    row = con.execute("SELECT lat, lon FROM jobs WHERE lat IS NOT NULL AND place IN (?, ?) LIMIT 1",
+                      (town, place)).fetchone()
+    return (row[0], row[1]) if row else None
+
+
 def known(con: sqlite3.Connection, key: str) -> bool:
     return con.execute("SELECT 1 FROM jobs WHERE key=?", (key,)).fetchone() is not None
 

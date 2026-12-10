@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.0] - 2026-12-10
+- "In short (English)" on every job: tasks, must-haves (German level, years of experience, licences,
+  other languages, permits) and work conditions, found with an English word list in the ad, no
+  translation service. The job page adds a "Read the whole ad in English" Google Translate link.
+- Jooble is read from its own search pages (no API key), on by default for Zug, Luzern and Zürich,
+  one request every 15 s because Jooble blocks fast readers (`host_delay_s`).
+- Jobs without coordinates get them from the same place name on other sites; ones outside the
+  radius are dropped.
+- JOBSCOUT_KEYS.bat now only saves the Adzuna keys.
+
 ## [0.4.0] - 2026-12-10
 - Fix: full job-room scans failed with "HTTP Error 412" at page 100. job-room serves only the first
   10,000 hits of one search, so the full listing now reads the last 60 days in 7-day windows, each

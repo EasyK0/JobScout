@@ -31,7 +31,7 @@ jobscout-cli stats                 # jobs per source
 jobscout-cli scan-once jobroom     # run one source now
 jobscout-cli rescore               # after groups.json changed
 jobscout-cli set-password          # only for "auth": "password"
-jobscout-cli set-key jooble KEY    # free API key, switches the site on (adzuna: APP_ID APP_KEY)
+jobscout-cli set-key adzuna ID KEY # free API keys, switches Adzuna on (or JOBSCOUT_KEYS.bat)
 journalctl -u jobscout -f          # live log
 ```
 
@@ -39,7 +39,7 @@ journalctl -u jobscout -f          # live log
 
 Anything not in the file uses the default in `jobscout/config.py`: centre and `radius_km`,
 `keywords` and title filters (as in cvbot's config.json), `sources` (on/off, how often),
-`request_delay_s` (pause between requests to one site), Jooble `api_key`, Adzuna `app_id` / `app_key`
+`request_delay_s` (pause between requests to one site), Adzuna `app_id` / `app_key`
 (easiest with `jobscout-cli set-key` or JOBSCOUT_KEYS.bat).
 
 ## Sources
@@ -49,7 +49,7 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 | job-room.ch | the JSON search its website uses, radius search around Zug; also carries most agency ads (Adecco, Manpower, Gi Group, Randstad) | full listing every 6 h; a job missing twice is checked directly |
 | jobs.ch | its public JSON search with cvbot's keywords per region, filtered by coordinates | jobs not seen for a day are checked directly (`is_active`) |
 | jobup.ch | same search as jobs.ch (same company) | as jobs.ch |
-| Jooble | official API, free key | not seen for 4 days = closed |
+| Jooble | its own search pages (/jobs-KEYWORD/REGION, the JSON state in the page), no key; coordinates from the place name | not seen for 4 days = closed |
 | Adzuna | official API, free key | not seen for 4 days = closed |
 
 One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the

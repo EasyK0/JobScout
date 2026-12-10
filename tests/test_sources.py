@@ -8,6 +8,7 @@ from unittest import mock
 from jobscout import config, db, scanner, web
 from jobscout.net import Http
 from jobscout.sources import jobroom, jobsch, jooble
+from jobscout.summary import summarize
 
 
 def ad(i, age=0):
@@ -71,14 +72,48 @@ class OtherSourcesTest(unittest.TestCase):
         self.assertEqual(j["key"], "jobup:abc")
         self.assertEqual(j["url"], "https://www.jobup.ch/en/jobs/detail/abc/")
 
-    def test_jooble_parse_and_off_without_key(self):
-        j = jooble.parse({"id": 7, "title": "<b>IT</b> Support", "company": "X", "location": "Baar",
-                          "snippet": "Tickets &amp; Windows", "link": "https://ch.jooble.org/desc/7",
-                          "updated": "2026-12-09T10:00:00", "type": "Part-time"})
-        self.assertEqual((j["key"], j["title"], j["posted"], j["workload"]),
-                         ("jooble:7", "IT Support", "2026-12-09", "part-time"))
-        self.assertIn("Tickets & Windows", j["description"])
-        self.assertEqual(list(jooble.scan(Ctx(None), False)), [])
+    def test_jooble_reads_the_jobs_of_the_asked_page_from_the_page_state(self):
+        item = {"uid": "-503", "position": "IT Front Office Support 80%", "company": {"name": "Amplifon"},
+                "location": {"name": "Baar ZG"}, "dateUpdated": "2026-11-18T00:00:00",
+                "fullContent": "<p>Support per Ticketsystem &amp; Telefon</p>"}
+        st = {"serpJobs": {"jobsAmount": 219, "jobs": [{"page": 1, "items": [{"componentName": "AFS"}]},
+                                                      {"page": 2, "items": [item]}]}}
+        page = f'<script>window.__INITIAL_STATE__ = {json.dumps(st)};</script>'
+        jobs, amount = jooble.page_jobs(jooble.state(page), 2)
+        self.assertEqual(amount, 219)
+        self.assertEqual((jobs[0]["key"], jobs[0]["company"], jobs[0]["place"], jobs[0]["posted"]),
+                         ("jooble:-503", "Amplifon", "Baar ZG", "2026-11-18"))
+        self.assertEqual(jobs[0]["url"], "https://ch.jooble.org/desc/-503")
+        self.assertIn("Ticketsystem & Telefon", jobs[0]["description"])
+        self.assertEqual(jooble.page_jobs(jooble.state(page), 1)[0], [])
+
+    def test_place_name_gives_coordinates_and_drops_far_jobs(self):
+        cfg = config.load("/nonexistent.json")
+        con = db.connect(tempfile.mkdtemp())
+        db.upsert(con, {"key": "jobroom:1", "source": "jobroom", "title": "A", "place": "Baar", "lat": 47.19, "lon": 8.52})
+        db.upsert(con, {"key": "jobroom:2", "source": "jobroom", "title": "B", "place": "Bern", "lat": 46.95, "lon": 7.44})
+        ctx = scanner.Ctx(cfg, con, None, {})
+        scanner.store(ctx, "jooble", [{"key": "jooble:1", "title": "C", "place": "Baar ZG"},
+                                      {"key": "jooble:2", "title": "D", "place": "Bern BE"},
+                                      {"key": "jooble:3", "title": "E", "place": "Nowhere"}])
+        rows = {r["key"]: r["km"] for r in con.execute("SELECT key, km FROM jobs WHERE source='jooble'")}
+        self.assertAlmostEqual(rows["jooble:1"], 2.9, delta=1)
+        self.assertNotIn("jooble:2", rows)
+        self.assertIsNone(rows["jooble:3"])
+
+
+class SummaryTest(unittest.TestCase):
+    def test_german_ad_in_short_english(self):
+        s = summarize("Logistiker EFZ 100%", "Ihre Aufgaben: Wareneingang und Kommissionierung, Inventur. "
+                      "Ihr Profil: abgeschlossene Lehre, 2 Jahre Berufserfahrung, Deutsch B2, Schichtarbeit. "
+                      "Festanstellung. Pensionskasse und Weiterentwicklung.")
+        self.assertEqual(s["Tasks"], ["order picking", "goods receiving", "stocktaking"])
+        self.assertEqual(s["Must have"][:2], ["German B2", "2+ years experience"])
+        self.assertEqual(s["Work"], ["shift work", "permanent"])
+        self.assertNotIn("programming", s["Tasks"])
+
+    def test_translate_link_carries_the_text(self):
+        self.assertIn("text=Lager%0A%0AKommissionierung", web.translate_link({"title": "Lager", "description": "Kommissionierung"}))
 
 
 class ProgressTest(unittest.TestCase):

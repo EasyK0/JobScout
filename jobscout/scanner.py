@@ -51,6 +51,10 @@ def store(ctx: Ctx, source: str, jobs: list[dict]) -> int:
     with ctx.lock:
         for j in jobs:
             j["source"] = source
+            if j.get("lat") is None and (xy := db.place_coords(ctx.con, j.get("place", ""))):
+                j["lat"], j["lon"] = xy
+                if km(c["lat"], c["lon"], *xy) > ctx.cfg["radius_km"]:
+                    continue                  # site without coordinates: outside the radius
             j["km"] = km(c["lat"], c["lon"], j.get("lat"), j.get("lon"))
             j["german_level"] = int(bool(j.pop("german_level_required", False)))
             j["title_ok"] = int(title_passes(j["title"], ctx.cfg))
@@ -165,7 +169,7 @@ def loop(cfg: dict, con, stop: threading.Event | None = None) -> None:
     """Every site in its own thread with its own database connection, so sites scan side by side.
     They share one Http, which keeps the pause between two requests to the same site."""
     stop = stop or threading.Event()
-    http, groups = Http(cfg.get("request_delay_s", 5.0)), load_groups(cfg["cv_dir"])
+    http, groups = Http(cfg.get("request_delay_s", 5.0), cfg.get("host_delay_s")), load_groups(cfg["cv_dir"])
     log.info("scanner started, %d CV groups, sources: %s", len(groups),
              ", ".join(n for n in ALL if cfg["sources"].get(n, {}).get("enabled")))
     con.execute("DELETE FROM meta WHERE k LIKE 'progress:%'")   # left over from a restart mid-scan

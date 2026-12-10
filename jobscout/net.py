@@ -17,8 +17,9 @@ class NotFound(Exception):
 
 
 class Http:
-    def __init__(self, delay_s: float = 3.0):
+    def __init__(self, delay_s: float = 5.0, host_delay_s: dict | None = None):
         self.delay = delay_s
+        self.host_delay = host_delay_s or {}     # slower hosts, e.g. ones that rate-limit with 403
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
         self.count = 0           # requests sent, for the live scan progress
@@ -26,7 +27,7 @@ class Http:
     def _wait(self, host: str) -> None:
         """Book the next free slot for this host, then sleep outside the lock so other sites go on."""
         with self._lock:
-            slot = max(time.monotonic(), self._last.get(host, 0) + self.delay)
+            slot = max(time.monotonic(), self._last.get(host, 0) + self.host_delay.get(host, self.delay))
             self._last[host] = slot
         pause = slot - time.monotonic()
         if pause > 0:
