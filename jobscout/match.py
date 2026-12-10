@@ -23,7 +23,8 @@ def load_groups(cv_dir: str) -> dict:
     for g in data.get("groups", data if isinstance(data, list) else []):
         out[g["id"]] = {
             "id": g["id"],
-            "name": g.get("name_pl") or g.get("headline") or g["id"],
+            # English name: the CV headline up to the first "|" (name_pl is Polish).
+            "name": (g.get("headline") or "").split("|")[0].strip() or g.get("name_pl") or g["id"],
             "title_keywords": [k.lower() for k in g.get("title_keywords", [])],
             "desc_keywords": [k.lower() for k in g.get("desc_keywords", [])],
             "pdf": _find_pdf(cv_dir, g["id"]),

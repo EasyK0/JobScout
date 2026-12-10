@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1] - 2026-12-10
+- Everything in English: CV group names come from the English CV headline, .bat files renamed and translated
+  (JOBSCOUT_INSTALL.bat, JOBSCOUT_CHECK.bat).
+
 ## [0.3.0] - 2026-12-10
 - "Scans & stats" page: per site (open, fit you, new 24 h / 7 d, closed, last scan, errors), totals,
   open jobs per CV group, new jobs per day per site, top companies and places, last 30 scans.

@@ -14,7 +14,7 @@ Only the Python standard library is used (Python 3.11+, Debian 13 has 3.13).
 ## Install / update on the server
 
 From Windows: put `install.sh`, `JobScout-src.zip` and (first time) `jobscout-cv.zip` in
-`Desktop\jobscout-vps` and double-click `JOBSCOUT_INSTALUJ.bat`.
+`Desktop\jobscout-vps` and double-click `JOBSCOUT_INSTALL.bat`.
 
 What it creates: user `jobscout`, code in `/opt/jobscout`, settings in `/etc/jobscout/config.json`,
 data in `/var/lib/jobscout` (database + `cv/`), service `jobscout` (300 MB memory cap, low priority)
