@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # JobScout installer/updater for Debian 13. Run as root: bash /root/jobscout-install.sh (the .bat sends it under that name)
 # Needs /root/JobScout-src.zip (the code). Optional /root/jobscout-cv.zip (groups.json + CV PDFs).
-# Lives next to WaBotEve without touching it: own user, folders, service and port; no Caddy, no public port.
+# Lives next to WaBotEve: own user, folders, service and port (127.0.0.1:8790). The website is
+# https://<WaBotEve address>/jobs/ through WaBotEve's Caddy, and only WaBotEve panel admins get in.
+# Needs the WaBotEve site in public mode (/etc/wabot/panel-domain).
 set -euo pipefail
 
 APP=/opt/jobscout
@@ -40,16 +42,18 @@ if [ -f "$CVZIP" ]; then
 fi
 
 echo "== Settings"
-TSIP="$(tailscale ip -4 2>/dev/null | head -1 || true)"
-[ -n "$TSIP" ] || { echo "Tailscale has no address on this server. Is it running? (tailscale status)"; exit 1; }
+DOMAIN="$(cat /etc/wabot/panel-domain 2>/dev/null || true)"
+if ! printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'; then
+  echo "The WaBotEve site is not public (no /etc/wabot/panel-domain). Update WaBotEve first."; exit 1
+fi
 if [ ! -f "$ETC/config.json" ]; then
-  printf '{\n  "listen_host": "%s",\n  "listen_port": %s\n}\n' "$TSIP" "$PORT" > "$ETC/config.json"
+  printf '{\n  "listen_host": "127.0.0.1",\n  "listen_port": %s\n}\n' "$PORT" > "$ETC/config.json"
 else
-  python3 - "$ETC/config.json" "$TSIP" <<'PY'
+  python3 - "$ETC/config.json" <<'PY'
 import json, sys
-p, ip = sys.argv[1], sys.argv[2]
+p = sys.argv[1]
 c = json.load(open(p, encoding="utf-8"))
-c["listen_host"] = ip
+c["listen_host"] = "127.0.0.1"
 json.dump(c, open(p, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 PY
 fi
@@ -65,7 +69,7 @@ chmod 755 /usr/local/bin/jobscout-cli
 cat > /etc/systemd/system/jobscout.service <<UNIT
 [Unit]
 Description=JobScout job finder (scanner + website on Tailscale)
-After=network-online.target tailscaled.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -90,8 +94,30 @@ ReadWritePaths=$DATA $ETC
 WantedBy=multi-user.target
 UNIT
 
+echo "== https://$DOMAIN/jobs/ through Caddy"
+install -d -m 755 /etc/caddy/wabot-site.d
+cat > /etc/caddy/wabot-site.d/jobscout.caddy <<'CADDY'
+# Written by the JobScout installer: JobScout under /jobs/ on the WaBotEve address.
+redir /jobs /jobs/
+handle_path /jobs/* {
+	reverse_proxy 127.0.0.1:8790
+}
+CADDY
+# WaBotEve's installer writes /etc/caddy/Caddyfile; this line inside its site block loads the file above.
+if ! grep -qs 'import /etc/caddy/wabot-site.d/\*\.caddy' /etc/caddy/Caddyfile; then
+  cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-jobscout
+  sed -i "s|^$DOMAIN {\$|$DOMAIN {\n\timport /etc/caddy/wabot-site.d/*.caddy|" /etc/caddy/Caddyfile
+fi
+if ! grep -qs 'import /etc/caddy/wabot-site.d/\*\.caddy' /etc/caddy/Caddyfile; then
+  echo "Warning: could not add JobScout to the Caddy config (WaBotEve site block not found)."
+elif caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+  systemctl reload caddy 2>/dev/null || systemctl restart caddy
+else
+  echo "Warning: Caddy config check failed, putting the old one back."
+  cp /etc/caddy/Caddyfile.before-jobscout /etc/caddy/Caddyfile
+fi
 if command -v ufw >/dev/null; then
-  ufw allow in on tailscale0 to any port "$PORT" proto tcp >/dev/null
+  ufw delete allow in on tailscale0 to any port "$PORT" proto tcp >/dev/null 2>&1 || true
 fi
 
 systemctl daemon-reload
@@ -100,12 +126,6 @@ systemctl restart jobscout
 sleep 2
 jobscout-cli rescore >/dev/null 2>&1 || true
 
-if ! grep -q '"password_hash": *"pbkdf2' "$ETC/config.json"; then
-  echo
-  echo "== Website password (typing shows nothing, that's normal)"
-  jobscout-cli set-password && systemctl restart jobscout
-fi
-
 echo
-systemctl is-active jobscout && echo "JobScout is running: http://$TSIP:$PORT  (only over Tailscale)"
+systemctl is-active jobscout && echo "JobScout is running: https://$DOMAIN/jobs/  (WaBotEve admins only)"
 echo "Log: journalctl -u jobscout -f     Stats: jobscout-cli stats"

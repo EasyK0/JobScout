@@ -11,6 +11,11 @@ DEFAULTS = {
     "listen_host": "127.0.0.1",
     "listen_port": 8790,
     "password_hash": "",
+    # Who may open the site: "wabot" = logged in as a WaBotEve panel admin (the site runs under
+    # base_path on the WaBotEve address), "password" = JobScout's own password.
+    "auth": "wabot",
+    "wabot_panel": "http://127.0.0.1:8787",
+    "base_path": "/jobs",
     "center": {"name": "Zug", "lat": 47.1662, "lon": 8.5155},
     "radius_km": 40,
     "max_age_days": 60,

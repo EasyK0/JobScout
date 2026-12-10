@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-10
+- The website moves to https://<WaBotEve address>/jobs/ behind WaBotEve's Caddy; Tailscale is no longer used.
+- Only WaBotEve panel admins can open it (their panel login is checked through the panel's /api/me).
+- Own password login kept as an option ("auth": "password"); its cookie is now Secure.
+
 ## [0.1.0] - 2026-12-10
 - First version: job-room.ch, jobs.ch and Adzuna sources, SQLite storage, duplicate merging across sites.
 - Freshness: full job-room listing every 6 h, direct checks for jobs that went missing, closed jobs kept 30 days.

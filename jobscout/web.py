@@ -1,6 +1,7 @@
-"""The website: standard-library HTTP server, server-rendered pages, one password.
+"""The website: standard-library HTTP server, server-rendered pages.
 
-Meant to be reached only over Tailscale (it listens on 127.0.0.1 or the Tailscale address).
+It listens on 127.0.0.1 only. Caddy serves it at https://<WaBotEve address>/jobs/ and only
+WaBotEve panel admins get in: their panel login cookie is checked against the panel's /api/me.
 """
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ import os
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, db
@@ -43,6 +46,37 @@ def check_password(pw: str, stored: str) -> bool:
         return hmac.compare_digest(got.hex(), h)
     except (ValueError, AttributeError):
         return False
+
+
+# ---------------------------------------------------------------- WaBotEve admin check
+WABOT_COOKIE = "wabot_session"
+CACHE_SECONDS = 60
+
+
+def wabot_access(panel_url: str, token: str, cache: dict, lock: threading.Lock) -> str:
+    """'admin', 'user' (logged in, not admin) or 'none', asked from the WaBotEve panel's /api/me."""
+    if not token:
+        return "none"
+    key = hashlib.sha256(token.encode()).hexdigest()
+    with lock:
+        hit = cache.get(key)
+        if hit and hit[1] > time.time():
+            return hit[0]
+    req = urllib.request.Request(panel_url.rstrip("/") + "/api/me",
+                                 headers={"Cookie": f"{WABOT_COOKIE}={token}", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            me = json.loads(r.read().decode())
+        result = "admin" if me.get("admin") and not me.get("preview") else "user"
+    except urllib.error.HTTPError:
+        result = "none"
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        return "none"     # panel down: no access, and no caching of that
+    with lock:
+        if len(cache) > 1000:
+            cache.clear()
+        cache[key] = (result, time.time() + CACHE_SECONDS)
+    return result
 
 
 # ---------------------------------------------------------------- queries
@@ -320,7 +354,9 @@ class App:
     def __init__(self, cfg: dict, con):
         self.cfg, self.con = cfg, con
         self.sessions: dict[str, float] = {}
+        self.access_cache: dict[str, tuple[str, float]] = {}
         self.lock = threading.Lock()
+        self.base = cfg.get("base_path", "").rstrip("/")
 
     def groups(self) -> dict:
         return load_groups(self.cfg["cv_dir"]) if os.path.isdir(self.cfg["cv_dir"]) else {}
@@ -334,6 +370,9 @@ def make_handler(app: App):
             pass
 
         def _send(self, code: int, body: bytes = b"", ctype="text/html; charset=utf-8", headers=None):
+            if app.base and ctype.startswith("text/html"):
+                b = app.base.encode()
+                body = body.replace(b'href="/', b'href="' + b + b"/").replace(b'action="/', b'action="' + b + b"/")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -344,20 +383,37 @@ def make_handler(app: App):
             self.end_headers()
             self.wfile.write(body)
 
-        def _redirect(self, to: str, headers=None):
-            h = {"Location": to if to.startswith("/") and not to.startswith("//") else "/"}
+        def _redirect(self, to: str, headers=None, outside: bool = False):
+            to = to if to.startswith("/") and not to.startswith("//") else "/"
+            h = {"Location": to if outside else app.base + to}
             h.update(headers or {})
             self._send(303, b"", headers=h)
 
-        def _authed(self) -> bool:
-            if not app.cfg.get("password_hash"):
-                return True     # no password set yet: install.sh asks for one
+        def _cookie(self, name: str) -> str:
             for part in (self.headers.get("Cookie") or "").split(";"):
                 k, _, v = part.strip().partition("=")
-                if k == "js":
-                    with app.lock:
-                        return app.sessions.get(v, 0) > time.time()
-            return False
+                if k == name:
+                    return v
+            return ""
+
+        def _authed(self) -> bool:
+            if app.cfg.get("auth") == "wabot":
+                return wabot_access(app.cfg["wabot_panel"], self._cookie(WABOT_COOKIE),
+                                    app.access_cache, app.lock) == "admin"
+            if not app.cfg.get("password_hash"):
+                return False
+            tok = self._cookie("js")
+            with app.lock:
+                return app.sessions.get(tok, 0) > time.time()
+
+        def _deny(self):
+            if app.cfg.get("auth") == "wabot":
+                if wabot_access(app.cfg["wabot_panel"], self._cookie(WABOT_COOKIE),
+                                app.access_cache, app.lock) == "user":
+                    return self._send(403, page("Admins only", '<div class="wrap"><main><h1>Admins only</h1>'
+                                                '<p>Only WaBotEve panel admins can open this page.</p></main></div>'))
+                return self._redirect("/", outside=True)      # WaBotEve login page
+            return self._redirect("/login")
 
         def _form(self) -> dict:
             n = min(int(self.headers.get("Content-Length") or 0), 10000)
@@ -365,10 +421,10 @@ def make_handler(app: App):
 
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
-            if url.path == "/login":
+            if url.path == "/login" and app.cfg.get("auth") != "wabot":
                 return self._send(200, login_page())
             if not self._authed():
-                return self._redirect("/login")
+                return self._deny()
             f = dict(urllib.parse.parse_qsl(url.query))
             with app.lock:
                 con = app.con
@@ -396,17 +452,17 @@ def make_handler(app: App):
         def do_POST(self):
             url = urllib.parse.urlsplit(self.path)
             form = self._form()
-            if url.path == "/login":
+            if url.path == "/login" and app.cfg.get("auth") != "wabot":
                 if check_password(form.get("pw", ""), app.cfg.get("password_hash", "")):
                     tok = secrets.token_urlsafe(32)
                     with app.lock:
                         app.sessions[tok] = time.time() + SESSION_DAYS * 86400
-                    return self._redirect("/", {"Set-Cookie": f"js={tok}; Path=/; HttpOnly; SameSite=Strict; "
+                    return self._redirect("/", {"Set-Cookie": f"js={tok}; Path=/; HttpOnly; Secure; SameSite=Strict; "
                                                               f"Max-Age={SESSION_DAYS * 86400}"})
                 time.sleep(1.5)
                 return self._send(401, login_page("Wrong password."))
             if not self._authed():
-                return self._redirect("/login")
+                return self._deny()
             if url.path == "/state":
                 with app.lock:
                     db.set_state(app.con, form.get("k", ""), form.get("s") or None)
