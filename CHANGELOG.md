@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.1] - 2026-12-10
+- Save, Mark applied, Hide, Reset and the Scan buttons no longer reload the page: they are sent in
+  the background, so the page stays where it was (a hidden job just disappears from the list).
+
 ## [0.5.0] - 2026-12-10
 - "In short (English)" on every job: tasks, must-haves (German level, years of experience, licences,
   other languages, permits) and work conditions, found with an English word list in the ad, no

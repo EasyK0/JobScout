@@ -60,6 +60,8 @@ class WabotAuthTest(unittest.TestCase):
         self.assertIn(b'action="/jobs/"', body)
         self.assertIn(b'src="/jobs/live.js"', body)
         self.assertEqual(self.get("/live.js", "tok-admin")[0], 200)
+        self.assertIn(b'src="/jobs/app.js"', body)
+        self.assertEqual(self.get("/app.js", "tok-admin")[0], 200)
         st, _, body = self.get("/progress", "tok-admin")
         self.assertEqual((st, json.loads(body)), (200, {"scans": [], "queued": []}))
 

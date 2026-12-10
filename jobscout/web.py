@@ -194,7 +194,7 @@ def page(title: str, body: str, active: str = "", status: str = "") -> bytes:
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(title)} · JobScout</title><style>{CSS}</style></head><body>'
             f'<header><div class="logo">Job<span>Scout</span> // Zug</div><nav>{nav}</nav>'
-            f'<div class="status">{status}</div></header>{body}</body></html>').encode()
+            f'<div class="status">{status}</div></header>{body}<script src="/app.js"></script></body></html>').encode()
 
 
 def status_line(con) -> str:
@@ -259,7 +259,7 @@ def job_card(j: dict, groups: dict, back: str) -> str:
         f'<button class="btn">{label}</button></form>'
         for s, label in (("saved", "Save"), ("applied", "Mark applied"), ("hidden", "Hide"), ("", "Reset"))
         if s != j.get("state") and (s or j.get("state")))
-    return (f'<article class="job"><div class="l"><div>{"".join(badges)}<span class="muted" style="font-size:12px">'
+    return (f'<article class="job" data-dk="{dk}"><div class="l"><div>{"".join(badges)}<span class="muted" style="font-size:12px">'
             f'Posted {e(j.get("posted"))}</span></div><h2><a href="/job/{key}">{e(j["title"])}</a></h2>'
             f'<div class="facts">{facts}</div>{in_short(j)}<div><span class="tag">{e(src)}</span></div>'
             f'<div class="btns"><a class="btn pri" href="{e(j.get("url"))}" target="_blank" rel="noopener">Open offer</a>'
@@ -370,6 +370,33 @@ def live_box(reload_when_done: bool) -> str:
     """A box that shows the running scan, refreshed every 2 seconds by live.js (a file, so a strict CSP allows it)."""
     return (f'<div id="live" class="box" hidden data-reload="{int(reload_when_done)}" '
             f'data-names="{e(json.dumps(SOURCE_NAMES))}"></div><script src="/live.js"></script>')
+
+
+APP_JS = rb"""// Buttons that change something are sent in the background, so the page keeps its scroll position.
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target, path = new URL(form.action).pathname;
+  if (!/\/(state|scan)$/.test(path)) return;
+  ev.preventDefault();
+  try {
+    const r = await fetch(form.action, {method: "POST", body: new URLSearchParams(new FormData(form))});
+    if (!r.ok) throw new Error(r.status);
+    if (path.endsWith("/scan")) {
+      form.closest("td").innerHTML = '<span class="tag">scan queued</span>';
+      return;
+    }
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    const card = form.closest("article.job"), dk = card.dataset.dk;
+    const fresh = [...doc.querySelectorAll("article.job")].find((a) => a.dataset.dk === dk);
+    if (fresh) card.replaceWith(fresh); else card.remove();     // e.g. hidden: gone from this list
+    for (const sel of [".tabs", "header .status"]) {
+      const a = document.querySelector(sel), b = doc.querySelector(sel);
+      if (a && b) a.replaceWith(b);
+    }
+  } catch (err) {
+    form.submit();                                              // fall back to the normal page load
+  }
+});
+"""
 
 
 LIVE_JS = b"""(function () {
@@ -622,6 +649,8 @@ def make_handler(app: App):
                         return self._send(200, body) if body else self._send(404, page("Not found", "<p>Not found</p>"))
                     if url.path == "/cvs":
                         return self._send(200, cvs_page(con, app.cfg, app.groups()))
+                    if url.path == "/app.js":
+                        return self._send(200, APP_JS, "text/javascript; charset=utf-8")
                     if url.path == "/live.js":
                         return self._send(200, LIVE_JS, "text/javascript; charset=utf-8")
                     if url.path == "/progress":
