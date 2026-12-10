@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# JobScout installer/updater for Debian 13. Run as root: bash /root/jobscout-install.sh
+# JobScout installer/updater for Debian 13. Run as root: bash /root/jobscout-install.sh (the .bat sends it under that name)
 # Needs /root/JobScout-src.zip (the code). Optional /root/jobscout-cv.zip (groups.json + CV PDFs).
 # Lives next to WaBotEve without touching it: own user, folders, service and port; no Caddy, no public port.
 set -euo pipefail
