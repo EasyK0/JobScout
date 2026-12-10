@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.2.1] - 2026-12-10
+- Dark theme matching the WaBotEve panel (Cartel // Pochven colours).
+
 ## [0.2.0] - 2026-12-10
 - The website moves to https://<WaBotEve address>/jobs/ behind WaBotEve's Caddy; Tailscale is no longer used.
 - Only WaBotEve panel admins can open it (their panel login is checked through the panel's /api/me).

@@ -140,32 +140,47 @@ def list_jobs(con, f: dict, cfg: dict) -> tuple[list[dict], int]:
 
 # ---------------------------------------------------------------- page parts
 CSS = """
-*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f4f5f7;color:#111827}
-a{color:#1d4ed8}header{background:#111827;color:#f9fafb;padding:12px 24px;display:flex;flex-wrap:wrap;gap:16px;align-items:center}
-.logo{font-weight:700;font-size:21px}.logo span{color:#93c5fd;font-weight:500}
-nav{display:flex;gap:4px;flex-wrap:wrap}nav a{color:#d1d5db;padding:10px 12px;border-radius:8px;text-decoration:none;font-size:14px}
-nav a.on{background:#1f2937;color:#fff;font-weight:600}.status{margin-left:auto;font-size:13px;color:#d1d5db}
-.wrap{max-width:1360px;margin:0 auto;padding:20px 24px;display:flex;flex-wrap:wrap;gap:20px}
-aside{flex:1 1 250px;max-width:290px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;align-self:flex-start}
-aside label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}aside input[type=text],aside select{width:100%;font:inherit;font-size:14px;padding:9px 10px;border:1px solid #d1d5db;border-radius:8px;background:#fff}
-aside .check{font-weight:400;font-size:14px;display:flex;gap:8px;align-items:center;margin:8px 0}
+:root{--bg:#080506;--card:#150c0d;--card2:#1b0e10;--line:#3a1517;--line2:#5c1a1d;--row:#241112;--text:#f0e4e2;
+--muted:#a88f8c;--red:#e0262e;--red2:#8e1218;--amber:#f2a93b;--ok:#4cc38a;--blue:#4d9fff;color-scheme:dark}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{margin:0;color:var(--text);font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh;
+background:radial-gradient(1200px 500px at 50% -200px,#3a0b0e 0%,transparent 70%),
+repeating-linear-gradient(60deg,transparent 0 38px,rgba(224,38,46,.035) 38px 39px),
+repeating-linear-gradient(-60deg,transparent 0 38px,rgba(224,38,46,.035) 38px 39px),var(--bg)}
+a{color:var(--amber)}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);background:rgba(8,5,6,.88)}
+.logo{font-size:14px;letter-spacing:.22em;text-transform:uppercase;font-weight:600;white-space:nowrap}.logo span{color:var(--red)}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav a{color:var(--muted);padding:9px 12px;text-decoration:none;font-size:13px;letter-spacing:.1em;text-transform:uppercase}
+nav a.on{color:var(--text);border-bottom:2px solid var(--red)}.status{margin-left:auto;font-size:12px;color:var(--muted);letter-spacing:.06em}
+.wrap{max-width:1360px;margin:0 auto;padding:20px;display:flex;flex-wrap:wrap;gap:20px}
+aside{flex:1 1 250px;max-width:290px;background:var(--card);border:1px solid var(--line);padding:16px;align-self:flex-start}
+aside label{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+input[type=text],input[type=password],select{width:100%;background:#0d0809;border:1px solid var(--line2);color:var(--text);font:inherit;font-size:14px;padding:8px 10px;border-radius:0}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:1px solid var(--red);outline-offset:1px}
+aside .check{font-size:14px;letter-spacing:0;text-transform:none;color:var(--text);display:flex;gap:8px;align-items:center;margin:8px 0}
+input[type=checkbox]{accent-color:var(--red)}
 main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:14px}
-h1{margin:0;font-size:26px}.muted{color:#4b5563;font-size:14px}
-.tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid #e5e7eb}.tabs a{padding:10px 12px;text-decoration:none;color:#4b5563;font-size:14px}
-.tabs a.on{color:#1d4ed8;font-weight:600;border-bottom:2px solid #1d4ed8}
-.job{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:18px}
-.job .l{flex:999 1 340px;min-width:0;display:flex;flex-direction:column;gap:7px}.job h2{margin:0;font-size:17px}.job h2 a{color:#111827;text-decoration:none}
-.cvbox{flex:1 1 230px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:12px;font-size:12px;display:flex;flex-direction:column;gap:6px}
-.pct{font-size:22px;font-weight:700;color:#1d4ed8}.bar{height:6px;background:#e5e7eb;border-radius:3px}.bar div{height:6px;background:#1d4ed8;border-radius:3px}
-.tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:6px;background:#f3f4f6;margin-right:4px}
-.new{background:#dbeafe;color:#1e3a8a;font-weight:600}.open{background:#dcfce7;color:#166534}.closed{background:#fee2e2;color:#991b1b}.de{background:#fef3c7;color:#92400e}
-.has{color:#166534}.miss{color:#9a3412}
-.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{font:inherit;font-size:13px;padding:9px 12px;border-radius:8px;border:1px solid #d1d5db;background:#fff;color:#374151;text-decoration:none;cursor:pointer}
-.btn.pri{background:#1d4ed8;border-color:#1d4ed8;color:#fff;font-weight:600}
-.box{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px}
+h1{margin:0;font-size:22px;letter-spacing:.04em}.muted{color:var(--muted);font-size:14px}
+.tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.tabs a{padding:10px 12px;text-decoration:none;color:var(--muted);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+.tabs a.on{color:var(--text);border-bottom:2px solid var(--red)}
+.job{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);padding:16px 18px;display:flex;flex-wrap:wrap;gap:18px}
+.job .l{flex:999 1 340px;min-width:0;display:flex;flex-direction:column;gap:7px}.job h2{margin:0;font-size:17px}.job h2 a{color:var(--text);text-decoration:none}
+.job h2 a:hover{color:var(--amber)}.facts{font-size:14px;color:var(--muted)}.facts strong{color:var(--text)}
+.cvbox{flex:1 1 230px;background:#0d0809;border:1px solid var(--line);padding:12px;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.cvbox b{letter-spacing:.08em}.pct{font-size:22px;font-weight:700;color:var(--amber)}
+.bar{height:5px;background:var(--row)}.bar div{height:5px;background:var(--red);box-shadow:0 0 8px var(--red)}
+.tag{display:inline-block;font-size:11px;letter-spacing:.08em;padding:3px 8px;border:1px solid var(--line2);color:var(--muted);margin-right:4px}
+.new{color:var(--blue);border-color:#1d3f6e}.open{color:var(--ok);border-color:#1f5a3d}.closed{color:var(--red);border-color:var(--red2)}.de{color:var(--amber);border-color:#6b4513}
+.has{color:var(--ok)}.miss{color:#e8836f}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.btn{font:inherit;font-size:12px;letter-spacing:.1em;text-transform:uppercase;padding:9px 14px;border:1px solid var(--line2);background:#2a1517;color:var(--text);text-decoration:none;cursor:pointer;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.btn:hover{background:#3a1d20}.btn.pri{background:var(--red2);border-color:var(--red)}.btn.pri:hover{background:var(--red)}
+.box{background:var(--card);border:1px solid var(--line);padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid #e5e7eb}
-pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5}
+.kw{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:400}
+pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.55}code{color:var(--amber)}
 """
 
 
@@ -176,7 +191,7 @@ def page(title: str, body: str, active: str = "", status: str = "") -> bytes:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(title)} · JobScout</title><style>{CSS}</style></head><body>'
-            f'<header><div class="logo">JobScout <span>Zug</span></div><nav>{nav}</nav>'
+            f'<header><div class="logo">Job<span>Scout</span> // Zug</div><nav>{nav}</nav>'
             f'<div class="status">{status}</div></header>{body}</body></html>').encode()
 
 
@@ -231,7 +246,7 @@ def job_card(j: dict, groups: dict, back: str) -> str:
         if s != j.get("state") and (s or j.get("state")))
     return (f'<article class="job"><div class="l"><div>{"".join(badges)}<span class="muted" style="font-size:12px">'
             f'Posted {e(j.get("posted"))}</span></div><h2><a href="/job/{key}">{e(j["title"])}</a></h2>'
-            f'<div style="font-size:14px;color:#374151">{facts}</div><div><span class="tag">{e(src)}</span></div>'
+            f'<div class="facts">{facts}</div><div><span class="tag">{e(src)}</span></div>'
             f'<div class="btns"><a class="btn pri" href="{e(j.get("url"))}" target="_blank" rel="noopener">Open offer</a>'
             f'<a class="btn" href="/job/{key}">Details</a>{actions}</div></div>{cv}</article>')
 
@@ -312,8 +327,8 @@ def cvs_page(con, cfg, groups) -> bytes:
     cards = "".join(
         f'<section class="box"><h2 style="margin:0 0 6px;font-size:18px">{e(g["name"])}</h2>'
         f'<div class="muted">Best CV for <b>{counts.get(k, 0)}</b> open jobs · <a href="/?tab=open&amp;group={e(k)}">show them</a></div>'
-        f'<p style="font-size:12px;font-weight:600;color:#4b5563;margin:12px 0 4px">TITLE KEYWORDS</p><div style="font-size:13px">{e(" · ".join(g["title_keywords"]))}</div>'
-        f'<p style="font-size:12px;font-weight:600;color:#4b5563;margin:12px 0 4px">DESCRIPTION KEYWORDS</p><div style="font-size:13px">{e(" · ".join(x.strip() for x in g["desc_keywords"]))}</div>'
+        f'<p class="kw">Title keywords</p><div style="font-size:13px">{e(" · ".join(g["title_keywords"]))}</div>'
+        f'<p class="kw">Description keywords</p><div style="font-size:13px">{e(" · ".join(x.strip() for x in g["desc_keywords"]))}</div>'
         f'<div class="btns" style="margin-top:12px">'
         + (f'<a class="btn pri" href="/cv/{urllib.parse.quote(g["pdf"])}">Download PDF</a>' if g.get("pdf") else '<span class="muted">No PDF found</span>')
         + '</div></section>' for k, g in groups.items())
@@ -344,7 +359,7 @@ def sources_page(con, cfg) -> bytes:
 def login_page(msg: str = "") -> bytes:
     body = (f'<div class="wrap"><main style="max-width:380px"><h1>Sign in</h1>'
             f'<form method="post" action="/login" class="box"><label for="pw" style="font-size:13px;font-weight:600">Password</label>'
-            f'<input id="pw" type="password" name="pw" autofocus style="width:100%;font:inherit;padding:10px;margin:8px 0 12px;border:1px solid #d1d5db;border-radius:8px">'
+            f'<input id="pw" type="password" name="pw" autofocus style="margin:8px 0 12px">'
             f'<button class="btn pri">Sign in</button><p class="miss">{e(msg)}</p></form></main></div>')
     return page("Sign in", body)
 
