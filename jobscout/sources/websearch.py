@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 import urllib.parse
 
+from ..net import NoKey
+
 NAME = "websearch"
 URL = "https://api.tavily.com/search"
 SITES = ["linkedin.com", "ch.indeed.com"]
@@ -46,7 +48,7 @@ def scan(ctx, full: bool):
     cfg = ctx.cfg
     key = cfg["sources"][NAME].get("api_key")
     if not key:
-        return
+        raise NoKey
     for kw in cfg.get("keywords", []):
         data, _ = ctx.http.json(URL, data={"query": f'"{kw}" job {cfg["center"]["name"]} Switzerland',
                                            "include_domains": SITES, "time_range": "week", "max_results": 20},

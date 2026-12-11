@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.2] - 2026-12-11
+- Scan now on a site that needs a free key (LinkedIn + Indeed search, Jooble, Adzuna) and has none
+  no longer ends silently with 0 jobs: the Scans page shows "no API key set, run JOBSCOUT_KEYS.bat".
 - README screenshots and a short GIF of the website (made-up demo data, `docs/`).
 
 ## [0.7.1] - 2026-12-11

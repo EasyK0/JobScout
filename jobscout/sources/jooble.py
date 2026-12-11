@@ -5,6 +5,7 @@ works from the VPS. No coordinates: Jooble itself limits the search to the radiu
 """
 from __future__ import annotations
 
+from ..net import NoKey
 from ..text import html_to_text
 
 NAME = "jooble"
@@ -33,7 +34,7 @@ def scan(ctx, full: bool):
     cfg = ctx.cfg
     src = cfg["sources"]["jooble"]
     if not src.get("api_key"):
-        return
+        raise NoKey
     url = f"https://{src.get('host', 'ch.jooble.org')}/api/{src['api_key']}"
     radius = next((r for r in RADII if r >= cfg["radius_km"]), RADII[-1])
     for kw in cfg.get("keywords", []):
