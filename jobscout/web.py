@@ -27,7 +27,7 @@ SESSION_DAYS = 30
 TABS = [("new", "New"), ("open", "All open"), ("saved", "Saved"), ("applied", "Applied"),
         ("closed", "Closed"), ("hidden", "Hidden")]
 SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "jobup": "jobup.ch", "jooble": "Jooble", "adzuna": "Adzuna"}
-NEEDS_KEY = ("adzuna",)
+NEEDS_KEY = ("adzuna", "jooble")
 
 
 def e(x) -> str:
@@ -480,7 +480,8 @@ def stats_page(con, cfg, groups) -> bytes:
                 + (f' <form method="post" action="/scan" style="display:inline"><input type="hidden" name="source" value="{name}">'
                    f'<input type="hidden" name="full" value="1"><button class="btn">Full scan</button></form>'
                    if src.get("full_every_h") else ""))
-        state = "on" if src.get("enabled") else ("off (no key)" if name in NEEDS_KEY else "off")
+        no_key = name in NEEDS_KEY and not (src.get("api_key") or src.get("app_id"))
+        state = "off (no key)" if no_key else ("on" if src.get("enabled") else "off")
         rows += (f'<tr><td><b>{label}</b><br><span class="muted" style="font-size:12px">{state} · every '
                  f'{src.get("every_min", "-")} min</span></td><td>{n[1] or 0}</td><td>{n[5] or 0}</td>'
                  f'<td>{n[3] or 0} / {n[4] or 0}</td><td>{n[2] or 0}</td>'

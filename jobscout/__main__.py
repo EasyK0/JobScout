@@ -10,7 +10,7 @@ import threading
 from . import config, db, scanner, web
 from .sources import ALL
 
-KEYS = {"adzuna": ("app_id", "app_key")}
+KEYS = {"adzuna": ("app_id", "app_key"), "jooble": ("api_key",)}
 
 
 def main(argv=None) -> int:
@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     sub.add_parser("set-password", help="set the website password")
     key = sub.add_parser("set-key", help="save a site's free API key and switch the site on")
     key.add_argument("source", choices=sorted(KEYS))
-    key.add_argument("values", nargs="+", help="adzuna: APP_ID APP_KEY")
+    key.add_argument("values", nargs="+", help="adzuna: APP_ID APP_KEY, jooble: API_KEY")
     sub.add_parser("stats", help="jobs per source")
     a = p.parse_args(argv)
 

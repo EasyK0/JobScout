@@ -20,7 +20,7 @@ DEFAULTS = {
     "radius_km": 40,
     "max_age_days": 60,
     "request_delay_s": 5.0,      # pause between two requests to the same site
-    "host_delay_s": {"ch.jooble.org": 15},   # sites that block fast readers get a longer pause
+    "host_delay_s": {},                      # sites that block fast readers get a longer pause, e.g. {"host": 15}
     "keep_closed_days": 30,
     # Same meaning as in cvbot's config.json.
     "keywords": ["IT support", "helpdesk", "service desk", "technical support", "junior developer",
@@ -36,7 +36,7 @@ DEFAULTS = {
                    "locations": ["Zug", "Luzern", "Zürich", "Schwyz", "Aargau"]},
         "jobup": {"enabled": True, "every_min": 240,
                   "locations": ["Zug", "Luzern", "Zürich", "Schwyz", "Aargau"]},
-        "jooble": {"enabled": True, "every_min": 240, "regions": ["Zug-ZG", "Luzern-LU", "Zürich-ZH"]},
+        "jooble": {"enabled": False, "every_min": 240, "api_key": ""},
         "adzuna": {"enabled": False, "every_min": 180, "app_id": "", "app_key": ""},
     },
 }

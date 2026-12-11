@@ -72,20 +72,14 @@ class OtherSourcesTest(unittest.TestCase):
         self.assertEqual(j["key"], "jobup:abc")
         self.assertEqual(j["url"], "https://www.jobup.ch/en/jobs/detail/abc/")
 
-    def test_jooble_reads_the_jobs_of_the_asked_page_from_the_page_state(self):
-        item = {"uid": "-503", "position": "IT Front Office Support 80%", "company": {"name": "Amplifon"},
-                "location": {"name": "Baar ZG"}, "dateUpdated": "2026-11-18T00:00:00",
-                "fullContent": "<p>Support per Ticketsystem &amp; Telefon</p>"}
-        st = {"serpJobs": {"jobsAmount": 219, "jobs": [{"page": 1, "items": [{"componentName": "AFS"}]},
-                                                      {"page": 2, "items": [item]}]}}
-        page = f'<script>window.__INITIAL_STATE__ = {json.dumps(st)};</script>'
-        jobs, amount = jooble.page_jobs(jooble.state(page), 2)
-        self.assertEqual(amount, 219)
-        self.assertEqual((jobs[0]["key"], jobs[0]["company"], jobs[0]["place"], jobs[0]["posted"]),
-                         ("jooble:-503", "Amplifon", "Baar ZG", "2026-11-18"))
-        self.assertEqual(jobs[0]["url"], "https://ch.jooble.org/desc/-503")
-        self.assertIn("Ticketsystem & Telefon", jobs[0]["description"])
-        self.assertEqual(jooble.page_jobs(jooble.state(page), 1)[0], [])
+    def test_jooble_parse_and_off_without_key(self):
+        j = jooble.parse({"id": 7, "title": "<b>IT</b> Support", "company": "X", "location": "Baar",
+                          "snippet": "Tickets &amp; Windows", "link": "https://ch.jooble.org/desc/7",
+                          "updated": "2026-12-09T10:00:00", "type": "Part-time"})
+        self.assertEqual((j["key"], j["title"], j["posted"], j["workload"]),
+                         ("jooble:7", "IT Support", "2026-12-09", "part-time"))
+        self.assertIn("Tickets & Windows", j["description"])
+        self.assertEqual(list(jooble.scan(Ctx(None), False)), [])
 
     def test_place_name_gives_coordinates_and_drops_far_jobs(self):
         cfg = config.load("/nonexistent.json")
