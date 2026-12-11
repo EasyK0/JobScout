@@ -16,6 +16,13 @@ class NotFound(Exception):
     pass
 
 
+class NoKey(Exception):
+    """A site that needs a free API key was asked to scan without one."""
+
+    def __init__(self):
+        super().__init__("no API key set, run JOBSCOUT_KEYS.bat")
+
+
 class Http:
     def __init__(self, delay_s: float = 5.0, host_delay_s: dict | None = None):
         self.delay = delay_s

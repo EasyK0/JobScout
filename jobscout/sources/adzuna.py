@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import urllib.parse
 
+from ..net import NoKey
 from ..text import html_to_text
 
 NAME = "adzuna"
@@ -30,7 +31,7 @@ def scan(ctx, full: bool):
     cfg = ctx.cfg
     src = cfg["sources"]["adzuna"]
     if not (src.get("app_id") and src.get("app_key")):
-        return
+        raise NoKey
     found: dict[str, dict] = {}
     for kw in cfg.get("keywords", []):
         q = urllib.parse.urlencode({"app_id": src["app_id"], "app_key": src["app_key"], "what": kw,

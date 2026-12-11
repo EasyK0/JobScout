@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from jobscout import config, db, scanner, web
-from jobscout.net import Http
+from jobscout.net import Http, NoKey
 from jobscout.sources import jobroom, jobsch, jooble, websearch
 from jobscout.summary import summarize
 
@@ -79,7 +79,8 @@ class OtherSourcesTest(unittest.TestCase):
         self.assertEqual((j["key"], j["title"], j["posted"], j["workload"]),
                          ("jooble:7", "IT Support", "2026-12-09", "part-time"))
         self.assertIn("Tickets & Windows", j["description"])
-        self.assertEqual(list(jooble.scan(Ctx(None), False)), [])
+        with self.assertRaises(NoKey):
+            list(jooble.scan(Ctx(None), False))
 
     def test_websearch_keeps_only_job_ads(self):
         li = websearch.parse({"title": "Acme AG hiring IT Support Engineer in Zug, Switzerland | LinkedIn",
@@ -92,7 +93,8 @@ class OtherSourcesTest(unittest.TestCase):
         self.assertEqual((ind["key"], ind["title"], ind["company"], ind["place"]),
                          ("websearch:indeed-abc123", "Logistiker EFZ", "Muster AG", "Baar ZG"))
         self.assertIsNone(websearch.parse({"title": "IT jobs in Zug", "url": "https://ch.linkedin.com/jobs/it-jobs-zug"}))
-        self.assertEqual(list(websearch.scan(Ctx(None), False)), [])
+        with self.assertRaises(NoKey):
+            list(websearch.scan(Ctx(None), False))
 
     def test_place_name_gives_coordinates_and_drops_far_jobs(self):
         cfg = config.load("/nonexistent.json")
