@@ -11,6 +11,18 @@ Private job finder for Zug and 40 km around it. It runs 24/7 on the VPS next to 
 
 Only the Python standard library is used (Python 3.11+, Debian 13 has 3.13).
 
+## Screenshots
+
+All screenshots use made-up jobs, companies and CV groups.
+
+![Jobs page with filters and the best CV for each job](docs/jobs.png)
+
+| Scans and stats | My CVs |
+|---|---|
+| ![Scans and stats page](docs/stats.png) | ![CV groups page](docs/cvs.png) |
+
+![Short walk through the jobs, CV and stats pages](docs/demo.gif)
+
 ## Install / update on the server
 
 From Windows: put `install.sh`, `JobScout-src.zip` and (first time) `jobscout-cv.zip` in
