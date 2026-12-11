@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0] - 2026-12-11
+- LinkedIn and Indeed ads through the Tavily search API (free key, 1000 searches a month, no card).
+  One search per keyword a day for both sites; only the search result (title, company, place, link,
+  short snippet) is kept, the sites themselves are never opened. Off until the key is set
+  (`jobscout-cli set-key websearch KEY` or JOBSCOUT_KEYS.bat).
+
 ## [0.6.1] - 2026-12-11
 - "Scan all" button on the Scans page: queues a quick scan of every site that is switched on.
 
