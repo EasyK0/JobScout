@@ -38,7 +38,7 @@ DEFAULTS = {
                   "locations": ["Zug", "Luzern", "Zürich", "Schwyz", "Aargau"]},
         "jooble": {"enabled": False, "every_min": 240, "api_key": ""},
         "adzuna": {"enabled": False, "every_min": 180, "app_id": "", "app_key": ""},
-        "websearch": {"enabled": False, "every_min": 1440, "api_key": ""},    # one search per keyword a day
+        "websearch": {"enabled": False, "button_only": True, "api_key": ""},   # runs only from the Scan buttons
     },
 }
 

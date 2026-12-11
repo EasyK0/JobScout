@@ -53,7 +53,7 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 | jobup.ch | same search as jobs.ch (same company) | as jobs.ch |
 | Jooble | official API, free key (its own pages answer a server with 403); coordinates from the place name | not seen for 4 days = closed |
 | Adzuna | official API, free key | not seen for 4 days = closed |
-| LinkedIn + Indeed | Tavily search API (free key, 1000 searches a month, no card): one search per keyword a day; only the search result (title, link, snippet) is kept, their pages are never opened | not seen for 4 days = closed |
+| LinkedIn + Indeed | Tavily search API (free key, 1000 searches a month, no card): one search per keyword, only when you press Scan now / Scan all; only the search result (title, link, snippet) is kept, their pages are never opened | not seen for 4 days = closed |
 
 One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the
 full listing reads the last 60 days in 7-day windows, each oldest first.
@@ -61,8 +61,7 @@ full listing reads the last 60 days in 7-day windows, each oldest first.
 jobs.ch's terms forbid bots; it is read slowly anyway (owner's decision). Manpower, Gi Group and
 Adecco are not read on their own sites: job-room already has their ads, Gi Group's robots.txt
 forbids search pages and Manpower's search runs through a blocked /api/. Careerjet needs a
-publisher website and the visitor's IP, so it is left out. LinkedIn and Indeed are planned
-through job-alert e-mails.
+publisher website and the visitor's IP, so it is left out. Jooble's own pages answer servers with 403.
 
 ## Tests
 

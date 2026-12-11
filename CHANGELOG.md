@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.1] - 2026-12-11
+- LinkedIn + Indeed search runs only when you press Scan now or Scan all, never on a timer
+  (`button_only`). Each press uses one search per keyword of the free 1000 a month.
+
 ## [0.7.0] - 2026-12-11
 - LinkedIn and Indeed ads through the Tavily search API (free key, 1000 searches a month, no card).
   One search per keyword a day for both sites; only the search result (title, company, place, link,
