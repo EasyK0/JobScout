@@ -5,4 +5,5 @@ __pycache__/
 *.db-*
 config.json
 cv/
+server.txt
 *.pdf
