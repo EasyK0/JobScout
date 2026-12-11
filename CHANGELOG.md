@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.6.1] - 2026-12-11
+- "Scan all" button on the Scans page: queues a quick scan of every site that is switched on.
+
 ## [0.6.0] - 2026-12-11
 - Fix: Jooble always failed with "HTTP Error 403: Forbidden". Its search pages are behind Cloudflare,
   which turns servers away, so Jooble is read again through its official API with a free key
