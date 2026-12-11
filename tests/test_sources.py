@@ -87,12 +87,19 @@ class OtherSourcesTest(unittest.TestCase):
                               "url": "https://ch.linkedin.com/jobs/view/it-support-engineer-at-acme-4012345678",
                               "content": "Windows, tickets"})
         self.assertEqual((li["key"], li["title"], li["company"], li["place"]),
-                         ("websearch:linkedin-4012345678", "IT Support Engineer", "Acme AG", "Zug, Switzerland"))
+                         ("websearch:linkedin-4012345678", "IT Support Engineer", "Acme AG", "Zug"))
         ind = websearch.parse({"title": "Logistiker EFZ - Muster AG - Baar ZG - Indeed.com",
                                "url": "https://ch.indeed.com/viewjob?jk=abc123&from=x"})
         self.assertEqual((ind["key"], ind["title"], ind["company"], ind["place"]),
                          ("websearch:indeed-abc123", "Logistiker EFZ", "Muster AG", "Baar ZG"))
         self.assertIsNone(websearch.parse({"title": "IT jobs in Zug", "url": "https://ch.linkedin.com/jobs/it-jobs-zug"}))
+        bei = websearch.parse({"title": "Account Executive bei RogerHR \u2014 Genf, Genf, Schweiz | LinkedIn Jobs",
+                               "url": "https://ch.linkedin.com/jobs/view/account-executive-4099999999"})
+        self.assertEqual((bei["title"], bei["company"], bei["place"]), ("Account Executive", "RogerHR", "Genf"))
+        abroad = {"title": "Acme hiring IT Support in London, England, United Kingdom | LinkedIn",
+                  "url": "https://uk.linkedin.com/jobs/view/it-support-4011111111"}
+        self.assertIsNone(websearch.parse(abroad))
+        self.assertIsNone(websearch.parse({**abroad, "title": "Acme hiring IT Support in Downey, CA | LinkedIn"}))
         with self.assertRaises(NoKey):
             list(websearch.scan(Ctx(None), False))
 

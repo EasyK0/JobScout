@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.3] - 2026-12-11
+- LinkedIn + Indeed search: only Swiss LinkedIn ads are kept (it also found London, US and German
+  ads), the search asks for Switzerland, and titles like "X bei Acme — Zug, Zug, Schweiz | LinkedIn Jobs"
+  are split into title, company and place.
+
 ## [0.7.2] - 2026-12-11
 - Scan now on a site that needs a free key (LinkedIn + Indeed search, Jooble, Adzuna) and has none
   no longer ends silently with 0 jobs: the Scans page shows "no API key set, run JOBSCOUT_KEYS.bat".

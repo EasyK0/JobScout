@@ -14,7 +14,14 @@ from ..net import NoKey
 NAME = "websearch"
 URL = "https://api.tavily.com/search"
 SITES = ["linkedin.com", "ch.indeed.com"]
-LINKEDIN = re.compile(r"^(?P<company>.+?) hiring (?P<title>.+?)(?: in (?P<place>.+?))?\s*\|\s*LinkedIn", re.IGNORECASE)
+SUFFIX = re.compile(r"\s*[|\u2014\u2013-]\s*(LinkedIn( Jobs)?|Indeed(\.com)?)\s*$", re.IGNORECASE)
+PATTERNS = [re.compile(p, re.IGNORECASE) for p in (
+    r"^(?P<company>.+?) (?:hiring|sucht|recrute|cerca) (?P<title>.+?)(?: in (?P<place>.+))?$",  # Acme hiring X in Zug
+    r"^(?P<title>.+?) (?:bei|at|chez|presso) (?P<company>.+?)\s+[\u2014\u2013-]\s+(?P<place>.+)$",   # X bei Acme — Zug
+    r"^(?P<title>.+?)\s+[\u2014\u2013-]\s+(?P<company>.+?)\s+[\u2014\u2013-]\s+(?P<place>.+)$",   # X - Acme - Zug (Indeed)
+)]
+SWISS = re.compile(r"(?i:schweiz|switzerland|suisse|svizzera)|\b(AG|AI|AR|BE|BL|BS|FR|GE|GL|GR|JU|LU|NE|NW|OW|SG|SH|SO|SZ|"
+                   r"TG|TI|UR|VD|VS|ZG|ZH)\b")
 
 
 def job_id(url: str) -> str | None:
@@ -33,12 +40,15 @@ def parse(r: dict) -> dict | None:
     jid = job_id(r.get("url") or "")
     if not jid:
         return None
-    title, company, place = (r.get("title") or "").strip(), "", ""
-    if m := LINKEDIN.match(title):
-        title, company, place = m["title"], m["company"], m["place"] or ""
-    elif " - " in title:                                  # Indeed: "Title - Company - Place - Indeed.com"
-        parts = [p.strip() for p in title.split(" - ") if "indeed" not in p.lower()]
-        title, company, place = (parts + ["", ""])[:3]
+    raw = SUFFIX.sub("", (r.get("title") or "").strip())
+    title, company, place = raw, "", ""
+    for p in PATTERNS:
+        if m := p.match(raw):
+            title, company, place = m["title"].strip(), m["company"].strip(), (m["place"] or "").strip()
+            break
+    if "linkedin.com" in r["url"] and not SWISS.search(place):
+        return None                                       # LinkedIn search also finds ads abroad
+    place = place.split(",")[0].strip()                   # "Zug, Zug, Schweiz" -> "Zug" for the coordinates
     return {"key": f"websearch:{jid}", "title": title, "company": company, "place": place,
             "url": r["url"], "posted": (r.get("published_date") or "")[:10],
             "description": (r.get("content") or "").strip()}
@@ -51,7 +61,8 @@ def scan(ctx, full: bool):
         raise NoKey
     for kw in cfg.get("keywords", []):
         data, _ = ctx.http.json(URL, data={"query": f'"{kw}" job {cfg["center"]["name"]} Switzerland',
-                                           "include_domains": SITES, "time_range": "week", "max_results": 20},
+                                           "include_domains": SITES, "time_range": "week", "max_results": 20,
+                                           "country": "switzerland"},
                                 headers={"Authorization": f"Bearer {key}"})
         yield [j for j in (parse(r) for r in data.get("results") or []) if j]
 
