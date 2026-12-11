@@ -115,6 +115,11 @@ class SummaryTest(unittest.TestCase):
     def test_translate_link_carries_the_text(self):
         self.assertIn("text=Lager%0A%0AKommissionierung", web.translate_link({"title": "Lager", "description": "Kommissionierung"}))
 
+    def test_translate_link_also_copies_the_ad(self):
+        # Phone Translate apps drop the text from the link, so app.js copies the ad (pre#ad) on click.
+        self.assertIn(b"a[data-copy-ad]", web.APP_JS)
+        self.assertIn(b'getElementById("ad")', web.APP_JS)
+
 
 class ProgressTest(unittest.TestCase):
     def test_live_progress_is_written_and_cleared(self):

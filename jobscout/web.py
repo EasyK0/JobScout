@@ -332,10 +332,12 @@ def job_page(con, groups, key: str) -> bytes | None:
             f'{" · ends " + e(j["end_date"]) if j["end_date"] else ""}</div>{german}'
             f'<div class="box"><b>In short (English)</b>{in_short(j) or "<div class=muted>Nothing recognised.</div>"}'
             f'<div class="btns" style="margin-top:10px"><a class="btn" href="{e(translate_link(j))}" target="_blank" '
-            f'rel="noopener noreferrer">Read the whole ad in English (Google Translate)</a></div></div>'
+            f'rel="noopener noreferrer" data-copy-ad>Read the whole ad in English (Google Translate)</a></div>'
+            f'<div class="muted" style="font-size:12px;margin-top:6px">The ad text is copied too: if the Translate '
+            f'app opens empty on a phone, just paste it there.</div></div>'
             f'<div class="box"><b>Found on</b><ul>{links}</ul></div>'
             f'<div class="box"><b>CV groups</b><table><tr><th>Group</th><th>Match</th><th>Has</th><th>Missing</th></tr>{rows}</table></div>'
-            f'<div class="box"><b>Job ad</b><pre>{e(j["description"])}</pre></div></main></div>')
+            f'<div class="box"><b>Job ad</b><pre id="ad">{e(j["description"])}</pre></div></main></div>')
     return page(j["title"], body, "jobs", status_line(con))
 
 
@@ -395,6 +397,22 @@ document.addEventListener("submit", async (ev) => {
   } catch (err) {
     form.submit();                                              // fall back to the normal page load
   }
+});
+
+// Phones open translate.google.com links in the Translate app, which drops the text from the link.
+// So the ad is also put on the clipboard, ready to paste there.
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("a[data-copy-ad]");
+  if (!a) return;
+  const ad = document.getElementById("ad"), title = document.querySelector("main h1");
+  const text = (title ? title.textContent + "\n\n" : "") + (ad ? ad.textContent : "");
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (err) { /* use the clipboard API below */ }
+  t.remove();
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
 });
 """
 
