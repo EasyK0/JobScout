@@ -484,8 +484,8 @@ def stats_page(con, cfg, groups) -> bytes:
                    if src.get("full_every_h") else ""))
         no_key = name in NEEDS_KEY and not (src.get("api_key") or src.get("app_id"))
         state = "off (no key)" if no_key else ("on" if src.get("enabled") else "off")
-        rows += (f'<tr><td><b>{label}</b><br><span class="muted" style="font-size:12px">{state} · every '
-                 f'{src.get("every_min", "-")} min</span></td><td>{n[1] or 0}</td><td>{n[5] or 0}</td>'
+        when = "on button only" if src.get("button_only") else f'every {src.get("every_min", "-")} min'
+        rows += (f'<tr><td><b>{label}</b><br><span class="muted" style="font-size:12px">{state} · {when}</span></td><td>{n[1] or 0}</td><td>{n[5] or 0}</td>'
                  f'<td>{n[3] or 0} / {n[4] or 0}</td><td>{n[2] or 0}</td>'
                  f'<td>{e((r.get("last_ok") or "-")[:16].replace("T", " "))}</td>'
                  f'<td class="miss">{e(r.get("last_error") or "")}</td><td>{btns}</td></tr>')

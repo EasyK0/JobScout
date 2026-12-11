@@ -2,7 +2,7 @@
 
 LinkedIn and Indeed do not allow programs to read their sites, so their pages are never opened:
 only the search engine's result (title, link, short snippet) is stored. One search per keyword
-and day, both sites at once, so the free limit is not reached.
+and press of Scan now / Scan all (never on a timer), both sites at once, so the free limit is not reached.
 """
 from __future__ import annotations
 

@@ -82,3 +82,13 @@ class ManualScanTest(unittest.TestCase):
         html = web.stats_page(con, cfg, load_groups(cfg["cv_dir"]))
         self.assertIn(b"by you", html)
         self.assertIn(b"Firm 1", html)
+
+    def test_websearch_runs_only_from_a_button(self):
+        cfg = config.load("/nonexistent.json")
+        cfg["sources"]["websearch"].update(enabled=True, api_key="k")
+        con = db.connect(tempfile.mkdtemp())
+        ctx = scanner.Ctx(cfg, con, FakeHttp(), {})
+        self.assertEqual(scanner.due(ctx, "websearch"), (False, False, False))
+        db.request_scan(con, "websearch", full=False)
+        self.assertEqual(scanner.due(ctx, "websearch"), (True, False, True))
+

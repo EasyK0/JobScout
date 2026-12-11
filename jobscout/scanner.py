@@ -149,7 +149,7 @@ def due(ctx: Ctx, name: str) -> tuple[bool, bool, bool]:
         if asked:
             db.set_meta(ctx.con, f"scan_request:{name}", None)
             return True, asked == "full", True
-    if not src.get("enabled"):
+    if not src.get("enabled") or src.get("button_only"):
         return False, False, False
     run = db.get_run(ctx.con, name)
     full_h = src.get("full_every_h")
