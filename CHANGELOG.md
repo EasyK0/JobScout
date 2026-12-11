@@ -1,5 +1,8 @@
 # Changelog
 
+## [Unreleased]
+- README screenshots and a short GIF of the website (made-up demo data, `docs/`).
+
 ## [0.7.1] - 2026-12-11
 - LinkedIn + Indeed search runs only when you press Scan now or Scan all, never on a timer
   (`button_only`). Each press uses one search per keyword of the free 1000 a month.
