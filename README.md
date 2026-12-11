@@ -33,6 +33,7 @@ jobscout-cli rescore               # after groups.json changed
 jobscout-cli set-password          # only for "auth": "password"
 jobscout-cli set-key adzuna ID KEY # free API keys, switch the site on (or JOBSCOUT_KEYS.bat)
 jobscout-cli set-key jooble KEY
+jobscout-cli set-key websearch KEY # Tavily key for LinkedIn + Indeed
 journalctl -u jobscout -f          # live log
 ```
 
@@ -40,7 +41,7 @@ journalctl -u jobscout -f          # live log
 
 Anything not in the file uses the default in `jobscout/config.py`: centre and `radius_km`,
 `keywords` and title filters (as in cvbot's config.json), `sources` (on/off, how often),
-`request_delay_s` (pause between requests to one site), Adzuna `app_id` / `app_key`, Jooble `api_key`
+`request_delay_s` (pause between requests to one site), Adzuna `app_id` / `app_key`, Jooble and websearch (Tavily) `api_key`
 (easiest with `jobscout-cli set-key` or JOBSCOUT_KEYS.bat).
 
 ## Sources
@@ -52,6 +53,7 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 | jobup.ch | same search as jobs.ch (same company) | as jobs.ch |
 | Jooble | official API, free key (its own pages answer a server with 403); coordinates from the place name | not seen for 4 days = closed |
 | Adzuna | official API, free key | not seen for 4 days = closed |
+| LinkedIn + Indeed | Tavily search API (free key, 1000 searches a month, no card): one search per keyword a day; only the search result (title, link, snippet) is kept, their pages are never opened | not seen for 4 days = closed |
 
 One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the
 full listing reads the last 60 days in 7-day windows, each oldest first.

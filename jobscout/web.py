@@ -26,8 +26,9 @@ PER_PAGE = 50
 SESSION_DAYS = 30
 TABS = [("new", "New"), ("open", "All open"), ("saved", "Saved"), ("applied", "Applied"),
         ("closed", "Closed"), ("hidden", "Hidden")]
-SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "jobup": "jobup.ch", "jooble": "Jooble", "adzuna": "Adzuna"}
-NEEDS_KEY = ("adzuna", "jooble")
+SOURCE_NAMES = {"jobroom": "job-room", "jobsch": "jobs.ch", "jobup": "jobup.ch", "jooble": "Jooble", "adzuna": "Adzuna",
+                "websearch": "LinkedIn + Indeed (search)"}
+NEEDS_KEY = ("adzuna", "jooble", "websearch")
 
 
 def e(x) -> str:
