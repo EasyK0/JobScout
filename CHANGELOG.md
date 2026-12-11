@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.2] - 2026-12-11
+- Fix: on a phone "Read the whole ad in English" opened the Google Translate app with no text, because
+  the app ignores the text in the link. The button now also copies the ad to the clipboard, so it can
+  be pasted in the app (a short note under the button says so). On a computer the link works as before.
+
 ## [0.5.1] - 2026-12-10
 - Save, Mark applied, Hide, Reset and the Scan buttons no longer reload the page: they are sent in
   the background, so the page stays where it was (a hidden job just disappears from the list).
