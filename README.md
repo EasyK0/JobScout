@@ -2,7 +2,7 @@
 
 Private job finder for Zug and 40 km around it. It runs 24/7 on the VPS next to WaBotEve:
 
-- scans job sites (job-room.ch, jobs.ch, jobup.ch, Jooble and Adzuna when a key is set), all at the same time but slowly (one request per site every 5 s),
+- scans job sites (job-room.ch, jobs.ch, jobup.ch, Jooble and Adzuna when their free keys are set), all at the same time but slowly (one request per site every 5 s),
 - rechecks whether each offer is still open and marks closed ones,
 - scores every job against the 8 CV groups from cvbot (`INFO/kariera/cv-zurych/groups.json`)
   and shows the best CV with the keywords it has and misses,
@@ -31,7 +31,8 @@ jobscout-cli stats                 # jobs per source
 jobscout-cli scan-once jobroom     # run one source now
 jobscout-cli rescore               # after groups.json changed
 jobscout-cli set-password          # only for "auth": "password"
-jobscout-cli set-key adzuna ID KEY # free API keys, switches Adzuna on (or JOBSCOUT_KEYS.bat)
+jobscout-cli set-key adzuna ID KEY # free API keys, switch the site on (or JOBSCOUT_KEYS.bat)
+jobscout-cli set-key jooble KEY
 journalctl -u jobscout -f          # live log
 ```
 
@@ -39,7 +40,7 @@ journalctl -u jobscout -f          # live log
 
 Anything not in the file uses the default in `jobscout/config.py`: centre and `radius_km`,
 `keywords` and title filters (as in cvbot's config.json), `sources` (on/off, how often),
-`request_delay_s` (pause between requests to one site), Adzuna `app_id` / `app_key`
+`request_delay_s` (pause between requests to one site), Adzuna `app_id` / `app_key`, Jooble `api_key`
 (easiest with `jobscout-cli set-key` or JOBSCOUT_KEYS.bat).
 
 ## Sources
@@ -49,7 +50,7 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 | job-room.ch | the JSON search its website uses, radius search around Zug; also carries most agency ads (Adecco, Manpower, Gi Group, Randstad) | full listing every 6 h; a job missing twice is checked directly |
 | jobs.ch | its public JSON search with cvbot's keywords per region, filtered by coordinates | jobs not seen for a day are checked directly (`is_active`) |
 | jobup.ch | same search as jobs.ch (same company) | as jobs.ch |
-| Jooble | its own search pages (/jobs-KEYWORD/REGION, the JSON state in the page), no key; coordinates from the place name | not seen for 4 days = closed |
+| Jooble | official API, free key (its own pages answer a server with 403); coordinates from the place name | not seen for 4 days = closed |
 | Adzuna | official API, free key | not seen for 4 days = closed |
 
 One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the

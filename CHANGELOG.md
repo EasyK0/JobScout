@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-11
+- Fix: Jooble always failed with "HTTP Error 403: Forbidden". Its search pages are behind Cloudflare,
+  which turns servers away, so Jooble is read again through its official API with a free key
+  (jooble.org/api/about). Without a key it stays off and the Scans page says "off (no key)".
+- JOBSCOUT_KEYS.bat asks for the Jooble key too (any line can be left empty).
+
 ## [0.5.2] - 2026-12-11
 - Fix: on a phone "Read the whole ad in English" opened the Google Translate app with no text, because
   the app ignores the text in the link. The button now also copies the ad to the clipboard, so it can

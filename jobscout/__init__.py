@@ -1,3 +1,3 @@
 """JobScout: finds jobs around Zug, rechecks if they are still open and picks the best CV group."""
 
-__version__ = "0.5.2"
+__version__ = "0.6.0"
