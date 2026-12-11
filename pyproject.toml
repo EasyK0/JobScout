@@ -1,6 +1,6 @@
 [project]
 name = "jobscout"
-version = "0.6.0"
+version = "0.6.1"
 description = "Job finder for Zug +40 km: scans job sites, rechecks if offers are open, picks the best CV group"
 requires-python = ">=3.11"
 dependencies = []

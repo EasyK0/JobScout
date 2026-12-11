@@ -383,6 +383,7 @@ document.addEventListener("submit", async (ev) => {
     const r = await fetch(form.action, {method: "POST", body: new URLSearchParams(new FormData(form))});
     if (!r.ok) throw new Error(r.status);
     if (path.endsWith("/scan")) {
+      if (!form.closest("td")) return location.reload();       // Scan all: show every queued site
       form.closest("td").innerHTML = '<span class="tag">scan queued</span>';
       return;
     }
@@ -487,7 +488,9 @@ def stats_page(con, cfg, groups) -> bytes:
                  f'<td>{n[3] or 0} / {n[4] or 0}</td><td>{n[2] or 0}</td>'
                  f'<td>{e((r.get("last_ok") or "-")[:16].replace("T", " "))}</td>'
                  f'<td class="miss">{e(r.get("last_error") or "")}</td><td>{btns}</td></tr>')
-    per_source = (f'<div class="box" style="overflow-x:auto"><p class="kw" style="margin-top:0">Per site</p><table>'
+    scan_all = ('<form method="post" action="/scan" style="display:inline;float:right"><input type="hidden" name="source" '
+                'value="all"><button class="btn pri">Scan all</button></form>')
+    per_source = (f'<div class="box" style="overflow-x:auto">{scan_all}<p class="kw" style="margin-top:0">Per site</p><table>'
                   f'<tr><th>Site</th><th>Open</th><th>Fit you</th><th>New 24 h / 7 d</th><th>Closed</th>'
                   f'<th>Last OK scan (UTC)</th><th>Last error</th><th></th></tr>{rows}</table>'
                   f'<p class="muted" style="font-size:12px">"Fit you": open, passes the title filters, no good German asked, '
@@ -703,9 +706,11 @@ def make_handler(app: App):
                 return self._deny()
             if url.path == "/scan":
                 src = form.get("source", "")
-                if src in SOURCE_NAMES:
-                    with app.lock:
-                        db.request_scan(app.con, src, form.get("full") == "1")
+                names = [n for n in SOURCE_NAMES if app.cfg["sources"].get(n, {}).get("enabled")] if src == "all" else [src]
+                with app.lock:
+                    for n in names:
+                        if n in SOURCE_NAMES:
+                            db.request_scan(app.con, n, form.get("full") == "1")
                 return self._redirect("/stats")
             if url.path == "/state":
                 with app.lock:

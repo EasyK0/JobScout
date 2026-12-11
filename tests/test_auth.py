@@ -78,6 +78,13 @@ class WabotAuthTest(unittest.TestCase):
         st, loc, _ = self.get("/state", "tok-admin", "POST", "k=x&s=saved&back=/%3Ftab%3Dopen")
         self.assertEqual((st, loc), (303, "/jobs/?tab=open"))
 
+    def test_scan_all_queues_every_enabled_site(self):
+        self.assertIn(b'value="all"', self.get("/stats", "tok-admin")[2])
+        st, loc, _ = self.get("/scan", "tok-admin", "POST", "source=all")
+        self.assertEqual((st, loc), (303, "/jobs/stats"))
+        queued = json.loads(self.get("/progress", "tok-admin")[2])["queued"]
+        self.assertEqual(queued, ["jobroom", "jobsch", "jobup"])
+
 
 if __name__ == "__main__":
     unittest.main()
