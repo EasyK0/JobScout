@@ -43,6 +43,39 @@ class MatchTest(unittest.TestCase):
         self.assertTrue(match.title_passes("IT Support", cfg))
 
 
+class RealAdsTest(unittest.TestCase):
+    """Lines taken from real ads that were read wrongly before 0.7.4."""
+
+    def test_german_asked_even_when_another_line_says_plus(self):
+        for text in ("+ gute deutschkenntnisse\r***\r+ technische englischkenntnisse von vorteil",
+                     "- fluent in german and english, french is a plus",
+                     "- fluent english (c1 or higher) and good german (b2 or higher)\n\npreferred: sql",
+                     "- you are a native german speaker and communicate confidently in english."):
+            self.assertTrue(match.german_check(text)[0], text)
+
+    def test_german_plus_or_places_are_not_asked(self):
+        for text in ("- you are fluent in english. german is a strong plus",
+                     "- fluent english required; german a strong plus",
+                     "we are part of deutsche post dhl", "bei jost-werke deutschland gmbh",
+                     "our team serving german-speaking switzerland", "flughafen zürich/deutschschweiz"):
+            self.assertFalse(match.german_check(text)[0], text)
+
+    def test_short_keywords_must_be_whole_words(self):
+        groups = {"f": {"title_keywords": ["zoll"], "desc_keywords": ["erp"]}}
+        self.assertEqual(match.score_groups("Sachbearbeiter bei Zollner", "schülerpraktikant", groups)["f"][0], 0)
+        self.assertGreater(match.score_groups("Sachbearbeiter Zoll", "ERP", groups)["f"][0], 0)
+
+    def test_company_age_is_not_experience(self):
+        from jobscout.summary import summarize
+        s = summarize("Job", "unternehmen mit fast 80 jahren erfahrung.\n- mindestens 3 jahre berufserfahrung")
+        self.assertEqual(s["Must have"], ["3+ years experience"])
+
+    def test_interns_and_chiefs_are_always_left_out(self):
+        for title in ("Schülerpraktikant", "Finance Intern (d/m/f)", "CEO (all genders)", "Werkstudent Logistik"):
+            self.assertFalse(match.title_passes(title, {}), title)
+        self.assertTrue(match.title_passes("Internal Sales Specialist", {}))
+
+
 class SourceParseTest(unittest.TestCase):
     def test_jobroom(self):
         item = {"jobAdvertisement": {

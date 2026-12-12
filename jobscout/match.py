@@ -39,16 +39,24 @@ def _find_pdf(cv_dir: str, gid: str) -> str | None:
     return None
 
 
+def _has(keyword: str, text: str) -> bool:
+    """Long keywords may sit inside German compounds (Lagerlogistik); short ones (zoll, erp, sap, crm)
+    must be a whole word, so "Zollner" or "Schülerpraktikant" no longer count."""
+    if len(keyword.strip()) > 5:
+        return keyword in text
+    return re.search(r"(?<![a-zäöüß])" + re.escape(keyword.strip()) + r"(?![a-zäöüß])", text) is not None
+
+
 def score_groups(title: str, desc: str, groups: dict) -> dict:
     """{group_id: [percent, hits, missing]} for every group, cvbot's points turned into a percent."""
     t = f" {(title or '').lower()} "
     d = f" {(desc or '').lower()} "
     out = {}
     for gid, g in groups.items():
-        th = [k for k in g["title_keywords"] if k in t]
-        dh = [k.strip() for k in g["desc_keywords"] if k in d]
+        th = [k for k in g["title_keywords"] if _has(k, t)]
+        dh = [k.strip() for k in g["desc_keywords"] if _has(k, d)]
         pts = 10 * len(th) + 2 * len(dh)
-        missing = [k.strip() for k in g["desc_keywords"] if k not in d][:MISSING_SHOWN]
+        missing = [k.strip() for k in g["desc_keywords"] if not _has(k, d)][:MISSING_SHOWN]
         out[gid] = [min(100, round(pts * 100 / FULL_SCORE)), list(dict.fromkeys(th + dh)), missing]
     return out
 
@@ -60,36 +68,49 @@ def best(scores: dict) -> tuple[str | None, int]:
     return (gid, scores[gid][0]) if scores[gid][0] > 0 else (None, 0)
 
 
+DE = r"(?:deutsch(?!land|schweiz|e post|e bahn)|german(?![- ]speaking (?:switzerland|part|region|team))(?!y))"
 GERMAN_REQ = [
-    r"(fliessend|fließend|sehr gut\w*|gut\w*|verhandlungssicher|stilsicher|ausgezeichnet\w*|perfekt\w*)[^.\n]{0,40}deutsch",
-    r"deutsch\w*[^.\n]{0,40}(c1|c2|b2|fliessend|fließend|muttersprache|verhandlungssicher|in wort und schrift|zwingend|voraussetzung)",
-    r"german[^.\n]{0,40}(fluent|fluency|c1|c2|b2|native|required|mandatory|must|essential)",
-    r"(fluent|fluency in|excellent|strong|very good|business|proficient|full professional)[^.\n]{0,30}german",
-    r"(swiss[- ]german|schweizerdeutsch)",
+    r"(fliessend|fließend|sehr gut\w*|gut\w*|verhandlungssicher|stilsicher|ausgezeichnet\w*|perfekt\w*)[^.\n\r]{0,40}" + DE,
+    DE + r"\w*[^.\n\r]{0,40}(c1|c2|b2|fliessend|fließend|muttersprache|verhandlungssicher|in wort und schrift|zwingend|voraussetzung)",
+    DE + r"[^.\n\r]{0,40}(fluent|fluency|c1|c2|b2|native|required|mandatory|must|essential)",
+    r"(fluent|fluency in|excellent|strong|very good|good|business|proficient|full professional|native)[^.\n\r]{0,30}" + DE,
+    r"(swiss[- ]german|schweizerdeutsch|german[- ]speaking(?! (?:switzerland|part|region|team)))",
 ]
-OPTIONAL = r"(plus|advantage|asset|nice to have|beneficial|desirable|preferred|von vorteil|wünschenswert|ein plus|erwünscht)"
+OPTIONAL = r"(plus|advantage|asset|nice to have|beneficial|desirable|preferred|ideally|von vorteil|wünschenswert|ein plus|erwünscht|idealerweise)"
+CLAUSE_END = re.compile(r"[.;,\n\r•*+]")
+LANG_WORD = re.compile(DE + r"|swiss[- ]german|schweizerdeutsch")
+
+
+def _clause(text: str, pos: int) -> str:
+    """The bit of the sentence around pos, cut at . ; , line breaks and list bullets."""
+    starts = [m.end() for m in CLAUSE_END.finditer(text, 0, pos)]
+    end = CLAUSE_END.search(text, pos)
+    return text[starts[-1] if starts else 0:end.start() if end else None].strip()
 
 
 def german_check(desc: str) -> tuple[bool, str]:
-    """True when the ad asks for good German (text rules from cvbot_free.py)."""
+    """True when the ad asks for good German. The "plus / von Vorteil" test looks only at the clause
+    that names German, so "German C1, French is a plus" still counts and "German is a plus" does not."""
     text = (desc or "").lower()
     de = len(re.findall(r"\b(und|die|der|wir|sie|mit|für|ist|unsere?)\b", text))
     en = len(re.findall(r"\b(and|the|we|you|with|for|is|our)\b", text))
     for pat in GERMAN_REQ:
         for m in re.finditer(pat, text):
-            start = text.rfind(".", 0, m.start()) + 1
-            end = text.find(".", m.end())
-            sentence = text[start:end if end > 0 else None]
-            if not re.search(OPTIONAL, sentence):
-                return True, sentence.strip()[:140]
+            word = LANG_WORD.search(text, m.start(), m.end())
+            clause = _clause(text, word.start() if word else m.start())
+            if not re.search(OPTIONAL, clause):
+                return True, clause[:140]
     if de > en * 1.5 and de > 15:
         return True, "job ad written in German"
     return False, ""
 
 
+ALWAYS_EXCLUDED = re.compile(r"praktik|werkstudent|\bintern(ship)?\b|\b(ceo|cfo|cto|coo|chief)\b")
+
+
 def title_passes(title: str, cfg: dict) -> bool:
     t = f" {(title or '').lower()} "
-    if any(x.lower() in t for x in cfg.get("title_exclude_any", [])):
+    if ALWAYS_EXCLUDED.search(t) or any(x.lower() in t for x in cfg.get("title_exclude_any", [])):
         return False
     must = cfg.get("title_must_match_any", [])
     return not must or any(x.lower() in t for x in must)

@@ -16,7 +16,7 @@ TASKS = [
     (r"tourenplan|routenplan", "route planning"), (r"spedition|\bzoll|customs|freight", "freight / customs papers"),
     (r"auftragsabwicklung|auftragsbearbeitung|order processing", "order processing"),
     (r"bestellung|beschaffung|einkauf|purchas|procure", "ordering / purchasing"),
-    (r"offerte|angebot\w* erstell|quotation", "writing quotes"), (r"fakturierung|rechnung|invoic|billing", "invoicing"),
+    (r"offerte|angebot\w* erstell|quotation", "writing quotes"), (r"fakturierung|(?<!ab)rechnung|invoic|billing", "invoicing"),
     (r"datenerfassung|daten erfassen|data entry|stammdaten|master data", "data entry"),
     (r"kundenberatung|kundendienst|kundenbetreuung|customer service|customer support", "customer service"),
     (r"telefon|phone|hotline", "phone calls"), (r"korrespondenz|correspondence", "letters / e-mails"),
@@ -25,7 +25,7 @@ TASKS = [
     (r"hardware|drucker|printer|laptop|notebook", "PCs, printers, hardware"),
     (r"windows|microsoft 365|m365|office 365|intune|active directory", "Windows / Microsoft 365"),
     (r"netzwerk|network", "networks"), (r"server|cloud|azure", "servers / cloud"),
-    (r"programmier|softwareentwickl|software develop|coding|python|java\b|c#|javascript", "programming"),
+    (r"programmier|softwareentwickl|software develop|\bcoding\b|\bpython\b|\bjava\b|\bc#|javascript", "programming"),
     (r"reparatur|repair|wartung|maintenance|unterhalt|service-?techniker", "repairs / maintenance"),
     (r"montage|assembly|monteur", "assembly"), (r"aussendienst|field service|beim kunden vor ort|on-site", "visiting customers on site"),
     (r"verkauf|sales|vertrieb", "sales"), (r"\bkasse\b|kassier|cashier", "till / cashier"), (r"reinigung|cleaning", "cleaning"),
@@ -51,6 +51,7 @@ WORK = [
     (r"sofort|ab sofort|immediately|asap", "start right away"),
 ]
 YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:jahre?n?|years?)\b[^.\n]{0,40}?(?:erfahrung|berufserfahrung|experience)")
+COMPANY_AGE = re.compile(r"(seit|fast|über|mehr als|rund|since|over|almost|nearly|for)\s*$")   # "mit fast 80 Jahren Erfahrung"
 CEFR = re.compile(r"\b(?:deutsch|german)\w*[^.\n]{0,40}?\b([abc][12])\b|\b([abc][12])\b[^.\n]{0,20}(?:deutsch|german)")
 
 
@@ -66,7 +67,7 @@ def summarize(title: str, description: str, german_required: bool = False) -> di
     """{"Tasks": [...], "Must have": [...], "Work": [...]} in English; empty lists are left out."""
     text = f"{title or ''}\n{description or ''}".lower()
     needs = _found(text, NEEDS)
-    if m := YEARS.search(text):
+    if m := next((m for m in YEARS.finditer(text) if not COMPANY_AGE.search(text[max(0, m.start() - 15):m.start()])), None):
         needs.insert(0, f"{m.group(1)}+ years experience")
     if m := CEFR.search(text):
         needs.insert(0, f"German {(m.group(1) or m.group(2)).upper()}")
