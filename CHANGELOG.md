@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.4] - 2026-12-12
+Fixes found on 400 real ads:
+- German check: "von Vorteil / is a plus" now counts only in the part of the sentence that names
+  German, so "gute Deutschkenntnisse ... Englisch von Vorteil" and "fluent in German, French is a plus"
+  are marked as German asked; "native German speaker" too. "Deutschland", "Deutschschweiz", "Deutsche
+  Post" and "German-speaking Switzerland" no longer count. The note shows the right line.
+- CV match: short keywords (zoll, erp, sap, crm) must be whole words ("Zollner" was customs work).
+- Interns, Praktikum/Praktikant, Werkstudent, CEO/CFO/CTO/Chief are always left out by title.
+- "Must have": a company's age ("mit fast 80 Jahren Erfahrung") is no longer years of experience;
+  payroll ("Abrechnung") is not invoicing.
+- The installer scores all stored jobs again, so the fixes apply to old ads too.
+
 ## [0.7.3] - 2026-12-11
 - LinkedIn + Indeed search: only Swiss LinkedIn ads are kept (it also found London, US and German
   ads), the search asks for Switzerland, and titles like "X bei Acme — Zug, Zug, Schweiz | LinkedIn Jobs"
