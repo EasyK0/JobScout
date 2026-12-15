@@ -9,6 +9,13 @@ More sources, for more English ads around Zug:
 - Careerjet is left out: its free API is only for sites that show its ads to job seekers.
 - English Forum (englishforum.ch) was asked for too, but the forum has closed, so there is nothing to read.
 
+## [0.7.5] - 2026-12-15
+- Job links ("Open offer", "Found on") are used only when they are http(s) addresses; anything else
+  becomes "#". The pages are served on the WaBotEve address, so a link from a job site must never run
+  script there.
+- No more SyntaxWarning for the live scan script on Python 3.12+ (raw bytes string).
+- `pip install .` works: only the `jobscout` package is installed, not the `windows/` folder.
+
 ## [0.7.4] - 2026-12-12
 Fixes found on 400 real ads:
 - German check: "von Vorteil / is a plus" now counts only in the part of the sentence that names
