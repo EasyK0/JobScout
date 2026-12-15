@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0] - 2026-12-15
+More sources, for more English ads around Zug:
+- swissdevjobs.ch: Swiss IT jobs, mostly in English, with salary (put on top of the ad text). One
+  request lists every job; the full text is read once per new job. Jobs it marks as German are flagged.
+- Indeed (ch.indeed.com) read directly: one search per keyword around Zug, newest first, 15 s between
+  requests. If Indeed blocks the server, only this site shows an error; the Tavily search stays.
+- Careerjet is left out: its free API is only for sites that show its ads to job seekers.
+- English Forum (englishforum.ch) was asked for too, but the forum has closed, so there is nothing to read.
+
 ## [0.7.5] - 2026-12-15
 - Job links ("Open offer", "Found on") are used only when they are http(s) addresses; anything else
   becomes "#". The pages are served on the WaBotEve address, so a link from a job site must never run

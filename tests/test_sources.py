@@ -6,8 +6,8 @@ import unittest
 from unittest import mock
 
 from jobscout import config, db, scanner, web
-from jobscout.net import Http, NoKey
-from jobscout.sources import jobroom, jobsch, jooble, websearch
+from jobscout.net import Http, NoKey, NotFound
+from jobscout.sources import indeed, jobroom, jobsch, jooble, swissdevjobs, websearch
 from jobscout.summary import summarize
 
 
@@ -116,6 +116,70 @@ class OtherSourcesTest(unittest.TestCase):
         self.assertAlmostEqual(rows["jooble:1"], 2.9, delta=1)
         self.assertNotIn("jooble:2", rows)
         self.assertIsNone(rows["jooble:3"])
+
+
+class FakeSite:
+    """Answers json() and request() from a dict of URL prefix -> body; a missing URL is a 404."""
+
+    def __init__(self, pages):
+        self.pages, self.asked = pages, []
+
+    def _get(self, url):
+        self.asked.append(url)
+        for prefix, body in self.pages.items():
+            if url.startswith(prefix):
+                return body
+        raise NotFound(url)
+
+    def json(self, url, data=None, headers=None):
+        return self._get(url), {}
+
+    def request(self, url, data=None, headers=None, method=None):
+        return self._get(url).encode(), {}
+
+
+class NewSourcesTest(unittest.TestCase):
+    def test_swissdevjobs_keeps_near_jobs_and_reads_text_once(self):
+        near = {"jobUrl": "Acme-IT-Support", "name": "IT Support", "company": "Acme", "actualCity": "Baar",
+                "latitude": 47.19, "longitude": 8.52, "activeFrom": "2026-12-01T10:00:00+01:00",
+                "language": "English", "jobType": "Full-Time", "annualSalaryFrom": 80000, "annualSalaryTo": 95000}
+        far = {**near, "jobUrl": "Acme-Geneva", "latitude": 46.2, "longitude": 6.14}
+        german = {**near, "jobUrl": "Acme-DE", "language": "German"}
+        page = ('<script type="application/ld+json">{"@type": "BreadcrumbList"}</script>'
+                '<script type="application/ld+json">{"@type": "JobPosting", "description": "<p>Tickets &amp; Windows</p>"}</script>')
+        site = FakeSite({"https://swissdevjobs.ch/api/": [near, far, german, {**near, "jobUrl": "P", "isPaused": True}],
+                         "https://swissdevjobs.ch/jobs/Acme-IT-Support": page})
+        ctx = Ctx(site)
+        ctx.known = lambda key: key == "swissdevjobs:Acme-DE"
+        jobs = [j for b in swissdevjobs.scan(ctx, False) for j in b]
+        self.assertEqual([j["key"] for j in jobs], ["swissdevjobs:Acme-IT-Support", "swissdevjobs:Acme-DE"])
+        self.assertTrue(ctx.complete)
+        self.assertEqual(jobs[0]["description"], "Salary: CHF 80'000-95'000 a year\n\nTickets & Windows")
+        self.assertNotIn("description", jobs[1])                      # known job: page not read again
+        self.assertEqual((jobs[0]["german_level_required"], jobs[1]["german_level_required"]), (False, True))
+        self.assertEqual(jobs[0]["posted"], "2026-12-01")
+        self.assertFalse(swissdevjobs.check(ctx, "Gone"))
+        self.assertTrue(swissdevjobs.check(ctx, "Acme-IT-Support"))
+
+    def test_indeed_reads_the_job_cards_json(self):
+        card = {"jobkey": "b897", "displayTitle": "IT-Supporter", "company": "Talmatch", "jobLocationCity": "Baar",
+                "jobLocationState": "ZG", "pubDate": 1796191200000, "snippet": "<ul><li>VIP support</li></ul>",
+                "jobTypes": ["Teilzeit"]}
+        page = ('<script>window.mosaic.providerData["mosaic-provider-jobcards"]='
+                + json.dumps({"metaData": {"mosaicProviderJobCardsModel": {"results": [card, {"jobkey": "x", "expired": True}]}}})
+                + ';window.mosaic.other={};</script>')
+        site = FakeSite({"https://ch.indeed.com/jobs?": page})
+        ctx = Ctx(site)
+        ctx.cfg["keywords"] = ["IT support"]
+        jobs = [j for b in indeed.scan(ctx, False) for j in b]
+        self.assertEqual(len(site.asked), 1)                           # under 10 cards: no next page
+        j = jobs[0]
+        self.assertEqual((j["key"], j["title"], j["place"], j["url"], j["workload"]),
+                         ("indeed:b897", "IT-Supporter", "Baar ZG", "https://ch.indeed.com/viewjob?jk=b897", "part-time"))
+        self.assertIn("VIP support", j["description"])
+        self.assertEqual(len(jobs), 1)
+        with self.assertRaises(ValueError):
+            indeed.cards("<html>Bitte bestätigen Sie, dass Sie ein Mensch sind</html>")
 
 
 class SummaryTest(unittest.TestCase):
