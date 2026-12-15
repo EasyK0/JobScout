@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0] - 2026-12-15
+New look, the same as the rest of the WaBotEve site:
+- The panel's sidebar on the left (Home, Live, Map, ... Jobs, Ops), with Jobs highlighted; icons only on
+  narrow windows. On a phone the panel's bottom bar (Live, Map, Killboard, 7.62 list, More) instead.
+- Light and dark theme with the switch at the bottom of the sidebar. The choice is shared with the panel
+  and Ops (same setting in the browser), so switching it in one place switches it everywhere.
+- Rounded cards, pill buttons and tabs, Jobs / My CVs / Scans & stats as a switch at the top.
+- On a phone the filters start folded (tap "Filters"), so the jobs come first, and the numbers on
+  Scans & stats sit two per row.
+- Nothing else changed: filters, Save / Applied / Hide, scans and the live scan box work as before.
+
 ## [0.8.0] - 2026-12-15
 More sources, for more English ads around Zug:
 - swissdevjobs.ch: Swiss IT jobs, mostly in English, with salary (put on top of the ad text). One

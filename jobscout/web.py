@@ -150,59 +150,120 @@ def list_jobs(con, f: dict, cfg: dict) -> tuple[list[dict], int]:
 
 # ---------------------------------------------------------------- page parts
 CSS = """
-:root{--bg:#080506;--card:#150c0d;--card2:#1b0e10;--line:#3a1517;--line2:#5c1a1d;--row:#241112;--text:#f0e4e2;
---muted:#a88f8c;--red:#e0262e;--red2:#8e1218;--amber:#f2a93b;--ok:#4cc38a;--blue:#4d9fff;color-scheme:dark}
-*{box-sizing:border-box}html{background:var(--bg)}
-body{margin:0;color:var(--text);font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh;
-background:radial-gradient(1200px 500px at 50% -200px,#3a0b0e 0%,transparent 70%),
-repeating-linear-gradient(60deg,transparent 0 38px,rgba(224,38,46,.035) 38px 39px),
-repeating-linear-gradient(-60deg,transparent 0 38px,rgba(224,38,46,.035) 38px 39px),var(--bg)}
+:root{--bg:#0d0a0c;--card:#1a1215;--card2:#21171b;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.15);
+--row:rgba(255,255,255,.07);--text:#f2e9ea;--muted:#9a8a8d;--red:#c8323c;--red2:#8f2230;--amber:#f2a93b;--ok:#22c55e;
+--blue:#4d9fff;--danger:#ef4444;--miss:#e8836f;--input:rgba(255,255,255,.04);--btn:#2a1a1f;--btn2:#38242a;
+--glow:#2a1016;--sidebar:#120a0c;--shadow:0 10px 30px rgba(0,0,0,.25);--sw:208px;color-scheme:dark}
+:root.light{--bg:#eef0f8;--card:#fff;--card2:#f6f7fc;--line:rgba(30,30,80,.1);--line2:rgba(30,30,80,.2);
+--row:rgba(30,30,80,.08);--text:#141428;--muted:#6b6d88;--red:#4f46e5;--red2:#4338ca;--amber:#b45309;--ok:#16a34a;
+--blue:#2563eb;--danger:#dc2626;--miss:#c2410c;--input:#fff;--btn:#e9eaf5;--btn2:#dcdef0;--glow:#e4e2f6;
+--sidebar:#1b1d3d;--shadow:0 10px 30px rgba(20,20,60,.07);color-scheme:light}
+*{box-sizing:border-box}
+html{background:radial-gradient(1200px 700px at 80% -10%,var(--glow),transparent) fixed,
+radial-gradient(900px 600px at -10% 110%,var(--glow),transparent) fixed,var(--bg)}
+body{margin:0;color:var(--text);font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh}
 a{color:var(--amber)}
-header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);background:rgba(8,5,6,.88)}
-.logo{font-size:14px;letter-spacing:.22em;text-transform:uppercase;font-weight:600;white-space:nowrap}.logo span{color:var(--red)}
-nav{display:flex;gap:4px;flex-wrap:wrap}nav a{color:var(--muted);padding:9px 12px;text-decoration:none;font-size:13px;letter-spacing:.1em;text-transform:uppercase}
-nav a.on{color:var(--text);border-bottom:2px solid var(--red)}.status{margin-left:auto;font-size:12px;color:var(--muted);letter-spacing:.06em}
-.wrap{max-width:1360px;margin:0 auto;padding:20px;display:flex;flex-wrap:wrap;gap:20px}
-aside{flex:1 1 250px;max-width:290px;background:var(--card);border:1px solid var(--line);padding:16px;align-self:flex-start}
-aside label{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
-input[type=text],input[type=password],select{width:100%;background:#0d0809;border:1px solid var(--line2);color:var(--text);font:inherit;font-size:14px;padding:8px 10px;border-radius:0}
-input:focus,select:focus,button:focus-visible,a:focus-visible{outline:1px solid var(--red);outline-offset:1px}
-aside .check{font-size:14px;letter-spacing:0;text-transform:none;color:var(--text);display:flex;gap:8px;align-items:center;margin:8px 0}
+/* Sidebar: the same menu as the WaBotEve panel */
+#side{position:fixed;left:16px;top:16px;bottom:16px;width:var(--sw);z-index:15;display:flex;flex-direction:column;gap:2px;
+padding:72px 12px 76px;border-radius:24px;background:var(--sidebar);overflow:hidden auto;scrollbar-width:none}
+#side a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;font-size:13px;color:#aab;text-decoration:none;white-space:nowrap}
+#side i{width:20px;text-align:center;font-size:15px;font-style:normal;filter:grayscale(1) brightness(1.3)}
+#side a:hover{color:#fff;background:rgba(255,255,255,.07)}#side a:hover i{filter:none}
+#side a.on{background:var(--red);color:#fff}#side a.on i{filter:none}#side a.gap{margin-top:14px}
+.homelink{position:fixed;left:28px;top:28px;z-index:16;display:flex;align-items:center;gap:10px;padding:4px 8px;
+color:#fff;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+.logo{width:22px;height:20px;border:7px solid #fff;border-radius:12px;box-sizing:content-box;background:#fff}
+.logo:after{content:"";display:block;width:22px;height:20px;background:var(--red);clip-path:polygon(50% 0,100% 100%,0 100%)}
+#themeBtn{position:fixed;left:28px;bottom:28px;z-index:16;width:40px;height:40px;border-radius:50%;border:0;
+background:rgba(255,255,255,.1);color:#fff;font-size:17px;cursor:pointer}
+#dock{display:none}
+header,.wrap{margin-left:calc(var(--sw) + 32px);max-width:1500px}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:16px 16px 8px 0}
+.app{font-size:20px;font-weight:700;margin-right:4px}.app span{color:var(--red)}
+nav.sub{display:flex;gap:4px;padding:4px;border-radius:99px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+nav.sub a{color:var(--muted);padding:6px 14px;border-radius:99px;text-decoration:none;font-size:13px;white-space:nowrap}
+nav.sub a:hover{color:var(--text)}nav.sub a.on{background:var(--red);color:#fff}
+.status{margin-left:auto;font-size:12px;color:var(--muted);padding:6px 14px;border-radius:99px;background:var(--card);border:1px solid var(--line2)}
+.wrap{padding:8px 16px 24px 0;display:flex;flex-wrap:wrap;gap:20px}
+aside{flex:1 1 250px;max-width:290px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
+padding:18px;align-self:flex-start}
+summary{font-weight:700;cursor:pointer}aside summary{list-style:none}aside summary::-webkit-details-marker{display:none}
+aside label{display:block;font-size:12px;color:var(--muted);margin:14px 0 6px}
+input[type=text],input[type=password],select{width:100%;background:var(--input);border:1px solid var(--line2);color:var(--text);
+font:inherit;font-size:14px;padding:8px 12px;border-radius:12px}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+aside .check{font-size:14px;color:var(--text);display:flex;gap:8px;align-items:center;margin:8px 0}
 input[type=checkbox]{accent-color:var(--red)}
 main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:14px}
-h1{margin:0;font-size:22px;letter-spacing:.04em}.muted{color:var(--muted);font-size:14px}
-.tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.tabs a{padding:10px 12px;text-decoration:none;color:var(--muted);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
-.tabs a.on{color:var(--text);border-bottom:2px solid var(--red)}
-.job{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);padding:16px 18px;display:flex;flex-wrap:wrap;gap:18px}
-.job .l{flex:999 1 340px;min-width:0;display:flex;flex-direction:column;gap:7px}.job h2{margin:0;font-size:17px}.job h2 a{color:var(--text);text-decoration:none}
-.job h2 a:hover{color:var(--amber)}.facts{font-size:14px;color:var(--muted)}.facts strong{color:var(--text)}
-.cvbox{flex:1 1 230px;background:#0d0809;border:1px solid var(--line);padding:12px;font-size:12px;display:flex;flex-direction:column;gap:6px}
-.cvbox b{letter-spacing:.08em}.pct{font-size:22px;font-weight:700;color:var(--amber)}
-.bar{height:5px;background:var(--row)}.bar div{height:5px;background:var(--red);box-shadow:0 0 8px var(--red)}
-.tag{display:inline-block;font-size:11px;letter-spacing:.08em;padding:3px 8px;border:1px solid var(--line2);color:var(--muted);margin-right:4px}
-.new{color:var(--blue);border-color:#1d3f6e}.open{color:var(--ok);border-color:#1f5a3d}.closed{color:var(--red);border-color:var(--red2)}.de{color:var(--amber);border-color:#6b4513}
-.has{color:var(--ok)}.miss{color:#e8836f}
-.btns{display:flex;gap:6px;flex-wrap:wrap}
-.btn{font:inherit;font-size:12px;letter-spacing:.1em;text-transform:uppercase;padding:9px 14px;border:1px solid var(--line2);background:#2a1517;color:var(--text);text-decoration:none;cursor:pointer;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
-.btn:hover{background:#3a1d20}.btn.pri{background:var(--red2);border-color:var(--red)}.btn.pri:hover{background:var(--red)}
-.box{background:var(--card);border:1px solid var(--line);padding:16px}
+h1{margin:0;font-size:24px}.muted{color:var(--muted);font-size:14px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}.tabs a{padding:6px 14px;border-radius:99px;text-decoration:none;color:var(--muted);font-size:13px;
+border:1px solid var(--line)}.tabs a:hover{color:var(--text)}.tabs a.on{color:#fff;background:var(--red);border-color:var(--red)}
+.job,.box{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+.job{padding:18px 20px;display:flex;flex-wrap:wrap;gap:18px}
+.job .l{flex:999 1 340px;min-width:0;display:flex;flex-direction:column;gap:7px}.job h2{margin:0;font-size:17px}
+.job h2 a{color:var(--text);text-decoration:none}.job h2 a:hover{color:var(--red)}
+.facts{font-size:14px;color:var(--muted)}.facts strong{color:var(--text)}
+.cvbox{flex:1 1 230px;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12px;
+display:flex;flex-direction:column;gap:6px}
+.pct{font-size:24px;font-weight:700;color:var(--text)}.cvbox .pct{color:var(--red)}
+.bar{height:6px;border-radius:3px;background:var(--row);overflow:hidden}.bar div{height:6px;border-radius:3px;background:var(--red)}
+.tag{display:inline-block;font-size:11px;padding:2px 9px;border:1px solid var(--line2);border-radius:99px;color:var(--muted);margin-right:4px}
+.new{color:var(--blue);border-color:var(--blue)}.open{color:var(--ok);border-color:var(--ok)}
+.closed{color:var(--danger);border-color:var(--danger)}.de{color:var(--amber);border-color:var(--amber)}
+.has{color:var(--ok)}.miss{color:var(--miss)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-block;font:inherit;font-size:13px;font-weight:600;padding:7px 16px;border:1px solid var(--line2);border-radius:99px;
+background:var(--btn);color:var(--text);text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--btn2)}.btn.pri{background:var(--red);border-color:var(--red);color:#fff}.btn.pri:hover{background:var(--red2)}
+.box{padding:18px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-.kw{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
-th{color:var(--muted);font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:400}
+.kpis{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.kw{font-size:15px;font-weight:600;color:var(--text);margin:12px 0 6px}.box>.kw:first-child,.box>form+.kw{margin-top:0}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--row)}
+th{color:var(--muted);font-size:11px;font-weight:500}tr:last-child td{border-bottom:0}
 pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.55}code{color:var(--amber)}
+/* Icons only on narrow windows, like the panel */
+@media (min-width:861px) and (max-width:1150px){:root{--sw:64px}#side{padding-left:8px;padding-right:8px}
+#side a{font-size:0;justify-content:center;padding:10px 0}#side i{font-size:17px}.homelink{font-size:0;padding:4px 2px}}
+@media (min-width:861px) and (max-height:820px){#side a{padding-top:6px;padding-bottom:6px}}
+/* Phone: the panel's bottom bar instead of the sidebar */
+@media (max-width:860px){#side,.homelink,#themeBtn{display:none}header,.wrap{margin-left:0}header{padding:12px 12px 4px}
+.wrap{padding:8px 12px calc(90px + env(safe-area-inset-bottom))}aside{max-width:none;padding:14px 18px}
+aside summary{list-style:revert}aside summary::-webkit-details-marker{display:revert}
+.status{margin-left:0}nav.sub{overflow-x:auto;max-width:100%}
+#dock{display:flex;position:fixed;left:10px;right:10px;bottom:10px;z-index:15;padding:6px;border-radius:22px;background:var(--sidebar);
+margin-bottom:env(safe-area-inset-bottom)}
+#dock a{flex:1;min-width:0;height:52px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+color:#aab;font-size:9.5px;text-decoration:none;white-space:nowrap}#dock i{font-style:normal;font-size:20px;line-height:1}
+#dock a.on{background:var(--red);color:#fff}.job{padding:14px}h1{font-size:20px}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpis .box{padding:14px}}
 """
 
 
+# The WaBotEve panel's menu ("~/" = the panel, outside /jobs: see Handler._send).
+PANEL_MENU = [("🏠", "Home", "~/"), ("📡", "Live", "~/#live"), ("🗺️", "Map", "~/#map"), ("💀", "Killboard", "~/#kills"),
+              ("📋", "7.62 list", "~/#list762"), ("🏆", "Ranking", "~/#ranking"), ("📜", "History", "~/#history"),
+              ("📊", "Statistics", "~/#intel"), ("💰", "Market", "~/#market"), ("🧠", "Skill plans", "~/#skillplans"),
+              ("🤖", "Bot", "~/#bot"), ("⚙️", "Settings", "~/#settings"), ("💼", "Jobs", "/"), ("🖥️", "Ops", "~/ops/")]
+PANEL_DOCK = [("📡", "Live", "~/#live"), ("🗺️", "Map", "~/#map"), ("💀", "Killboard", "~/#kills"),
+              ("📋", "7.62 list", "~/#list762"), ("☰", "More", "~/")]
+
+
 def page(title: str, body: str, active: str = "", status: str = "") -> bytes:
+    side = "".join(f'<a href="{href}" title="{label}" class="{"on" if label == "Jobs" else "gap" if label == "Bot" else ""}">'
+                   f'<i>{icon}</i>{label}</a>' for icon, label, href in PANEL_MENU)
+    dock = "".join(f'<a href="{href}"><i>{icon}</i>{label}</a>' for icon, label, href in PANEL_DOCK)
     nav = "".join(f'<a href="{href}" class="{"on" if key == active else ""}">{label}</a>'
                   for key, href, label in (("jobs", "/", "Jobs"), ("cvs", "/cvs", "My CVs"),
                                            ("stats", "/stats", "Scans &amp; stats")))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{e(title)} · JobScout</title><style>{CSS}</style></head><body>'
-            f'<header><div class="logo">Job<span>Scout</span> // Zug</div><nav>{nav}</nav>'
-            f'<div class="status">{status}</div></header>{body}<script src="/app.js"></script></body></html>').encode()
+            f'<title>{e(title)} · JobScout</title><style>{CSS}</style><script src="/app.js"></script></head><body>'
+            f'<a class="homelink" href="~/" title="Home"><span class="logo"></span>Cartel Pochven</a>'
+            f'<nav id="side" aria-label="Pages">{side}</nav>'
+            '<button type="button" id="themeBtn" title="Light / dark" aria-label="Light / dark"></button>'
+            f'<header><div class="app">Job<span>Scout</span></div><nav class="sub">{nav}</nav>'
+            f'<div class="status">{status}</div></header>{body}<nav id="dock" aria-label="Pages">{dock}</nav></body></html>').encode()
 
 
 def status_line(con) -> str:
@@ -253,7 +314,7 @@ def job_card(j: dict, groups: dict, back: str) -> str:
     cv = ""
     if g:
         pdf = (f'<a class="btn" href="/cv/{urllib.parse.quote(g["pdf"])}">Download CV</a>' if g.get("pdf") else "")
-        cv = (f'<div class="cvbox"><div style="display:flex;justify-content:space-between"><b>BEST CV</b>'
+        cv = (f'<div class="cvbox"><div style="display:flex;justify-content:space-between"><b>Best CV</b>'
               f'<span class="pct">{pct}%</span></div><div style="font-size:14px;font-weight:600">{e(g["name"])}</div>'
               f'<div class="bar"><div style="width:{pct}%"></div></div>'
               f'<div class="has"><b>Has:</b> {e(", ".join(hits[:10]))}</div>'
@@ -293,7 +354,8 @@ def jobs_page(con, cfg, groups, f: dict, back: str) -> bytes:
         return "".join(f'<option value="{v}" {"selected" if cur == v else ""}>{label}</option>' for v, label in opts)
 
     filters = (
-        f'<aside><form method="get" action="/"><input type="hidden" name="tab" value="{e(tab)}"><b>Filters</b>'
+        f'<aside><details id="filters" open><summary>Filters</summary><form method="get" action="/">'
+        f'<input type="hidden" name="tab" value="{e(tab)}">'
         f'<label for="km">Max distance from {e(cfg["center"]["name"])} (km)</label>'
         f'<input type="text" id="km" name="km" inputmode="numeric" value="{e(f.get("km", ""))}" placeholder="{cfg["radius_km"]}">'
         f'<label for="q">Keywords (comma separated)</label><input type="text" id="q" name="q" value="{e(f.get("q"))}">'
@@ -307,7 +369,7 @@ def jobs_page(con, cfg, groups, f: dict, back: str) -> bytes:
         f'<label class="check"><input type="checkbox" name="german" value="1" {"checked" if f.get("german") else ""}> Show jobs asking for good German</label>'
         f'<label class="check"><input type="checkbox" name="alltitles" value="1" {"checked" if f.get("alltitles") else ""}> Ignore title filters (senior, lead...)</label>'
         f'<div class="btns" style="margin-top:12px"><button class="btn pri">Apply</button><a class="btn" href="/?tab={e(tab)}">Clear</a></div>'
-        f'</form></aside>')
+        f'</form></details></aside>')
     cards = "".join(job_card(j, groups, back) for j in jobs) or '<div class="box muted">No jobs match these filters yet.</div>'
     pg = int(f.get("page") or 1)
     more = ""
@@ -382,7 +444,31 @@ def live_box(reload_when_done: bool) -> str:
             f'data-names="{e(json.dumps(SOURCE_NAMES))}"></div><script src="/live.js"></script>')
 
 
-APP_JS = rb"""// Buttons that change something are sent in the background, so the page keeps its scroll position.
+APP_JS = rb"""// Light or dark look, shared with the WaBotEve panel (same key in this browser). This file is
+// loaded in <head>, so the page never flashes in the wrong colours.
+const THEME_KEY = "wabot.theme";
+function applyTheme() {
+  let light = false;
+  try { light = localStorage.getItem(THEME_KEY) === "light"; } catch (err) { /* private window */ }
+  document.documentElement.classList.toggle("light", light);
+  const button = document.getElementById("themeBtn");
+  if (button) button.textContent = light ? "\u263e" : "\u2600";
+}
+applyTheme();
+document.addEventListener("DOMContentLoaded", () => {
+  applyTheme();
+  // On a phone the filters start folded, so the jobs come first.
+  const filters = document.getElementById("filters");
+  if (filters && matchMedia("(max-width: 860px)").matches) filters.open = false;
+});
+document.addEventListener("click", (ev) => {
+  if (!ev.target.closest("#themeBtn")) return;
+  const light = document.documentElement.classList.contains("light");
+  try { localStorage.setItem(THEME_KEY, light ? "dark" : "light"); } catch (err) { /* private window */ }
+  applyTheme();
+});
+
+// Buttons that change something are sent in the background, so the page keeps its scroll position.
 document.addEventListener("submit", async (ev) => {
   const form = ev.target, path = new URL(form.action).pathname;
   if (!/\/(state|scan)$/.test(path)) return;
@@ -517,7 +603,7 @@ def stats_page(con, cfg, groups) -> bytes:
                     for label, v in (("Open jobs (one per job, all sites)", t[0]), ("Fit you", t[2]),
                                      ("New in the last 24 h", t[3]), ("Ask for good German", t[1]),
                                      ("Same job found on 2+ sites", t[4])))
-    totals = f'<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">{tiles}</div>'
+    totals = f'<div class="grid kpis">{tiles}</div>'
 
     # per CV group
     g_rows = con.execute("SELECT best_group, COUNT(DISTINCT dup_key), ROUND(AVG(best_score)) FROM jobs "
@@ -616,6 +702,8 @@ def make_handler(app: App):
                 b = app.base.encode()
                 body = (body.replace(b'href="/', b'href="' + b + b"/").replace(b'action="/', b'action="' + b + b"/")
                         .replace(b'src="/', b'src="' + b + b"/"))
+            if ctype.startswith("text/html"):
+                body = body.replace(b'href="~/', b'href="/')      # links to the WaBotEve panel itself
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))

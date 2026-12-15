@@ -65,6 +65,14 @@ class WabotAuthTest(unittest.TestCase):
         st, _, body = self.get("/progress", "tok-admin")
         self.assertEqual((st, json.loads(body)), (200, {"scans": [], "queued": []}))
 
+    def test_sidebar_links_go_to_the_panel(self):
+        body = self.get("/stats", "tok-admin")[2]
+        self.assertIn(b'href="/#live"', body)
+        self.assertIn(b'href="/ops/"', body)
+        self.assertIn(b'href="/jobs/" title="Jobs" class="on"', body)
+        self.assertNotIn(b'href="~/', body)
+        self.assertIn(b'"wabot.theme"', self.get("/app.js", "tok-admin")[2])
+
     def test_not_logged_in_goes_to_wabot_login(self):
         st, loc, _ = self.get("/")
         self.assertEqual((st, loc), (303, "/"))
