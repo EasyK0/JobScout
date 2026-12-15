@@ -7,7 +7,7 @@ from unittest import mock
 
 from jobscout import config, db, scanner, web
 from jobscout.net import Http, NoKey, NotFound
-from jobscout.sources import careerjet, indeed, jobroom, jobsch, jooble, swissdevjobs, websearch
+from jobscout.sources import indeed, jobroom, jobsch, jooble, swissdevjobs, websearch
 from jobscout.summary import summarize
 
 
@@ -180,32 +180,6 @@ class NewSourcesTest(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
         with self.assertRaises(ValueError):
             indeed.cards("<html>Bitte bestätigen Sie, dass Sie ein Mensch sind</html>")
-
-    def test_careerjet_parse_and_off_without_key(self):
-        d = {"title": "IT Support", "company": "Acme", "date": "Wed, 09 Dec 2026 19:13:43 GMT",
-             "description": "Tickets", "locations": "Zug, Zug", "salary": "Fr.70000 - 80000",
-             "url": "https://jobviewtrack.com/v2/abc"}
-        j = careerjet.parse(d)
-        self.assertEqual((j["place"], j["posted"], j["url"]), ("Zug", "2026-12-09", "https://jobviewtrack.com/v2/abc"))
-        self.assertTrue(j["description"].startswith("Salary: Fr.70000"))
-        self.assertEqual(j["key"], careerjet.parse({**d, "url": "https://jobviewtrack.com/v2/other"})["key"])
-        with self.assertRaises(NoKey):
-            list(careerjet.scan(Ctx(None), False))
-
-    def test_careerjet_sends_key_and_ip(self):
-        seen = {}
-
-        class Site:
-            def json(self, url, data=None, headers=None):
-                seen.update(url=url, auth=headers["Authorization"])
-                return {"type": "JOBS", "pages": 1, "jobs": [{"title": "A", "url": "u"}]}, {}
-
-        ctx = Ctx(Site())
-        ctx.cfg["keywords"] = ["helpdesk"]
-        ctx.cfg["sources"]["careerjet"].update(api_key="k", user_ip="1.2.3.4")
-        self.assertEqual(len([j for b in careerjet.scan(ctx, False) for j in b]), 1)
-        self.assertIn("user_ip=1.2.3.4", seen["url"])
-        self.assertEqual(seen["auth"], "Basic azo=")
 
 
 class SummaryTest(unittest.TestCase):

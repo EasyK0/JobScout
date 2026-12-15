@@ -38,7 +38,6 @@ DEFAULTS = {
                   "locations": ["Zug", "Luzern", "Zürich", "Schwyz", "Aargau"]},
         "swissdevjobs": {"enabled": True, "every_min": 360},
         "indeed": {"enabled": True, "every_min": 480, "full_every_h": 24},
-        "careerjet": {"enabled": False, "every_min": 240, "api_key": "", "user_ip": "", "locale": "de_CH"},
         "jooble": {"enabled": False, "every_min": 240, "api_key": ""},
         "adzuna": {"enabled": False, "every_min": 180, "app_id": "", "app_key": ""},
         "websearch": {"enabled": False, "button_only": True, "api_key": ""},   # runs only from the Scan buttons
