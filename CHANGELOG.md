@@ -6,8 +6,7 @@ More sources, for more English ads around Zug:
   request lists every job; the full text is read once per new job. Jobs it marks as German are flagged.
 - Indeed (ch.indeed.com) read directly: one search per keyword around Zug, newest first, 15 s between
   requests. If Indeed blocks the server, only this site shows an error; the Tavily search stays.
-- Careerjet: official API with a free publisher key (`jobscout-cli set-key careerjet KEY` or
-  JOBSCOUT_KEYS.bat). The VPS address it needs is looked up by itself.
+- Careerjet is left out: its free API is only for sites that show its ads to job seekers.
 - English Forum (englishforum.ch) was asked for too, but the forum has closed, so there is nothing to read.
 
 ## [0.7.4] - 2026-12-12
