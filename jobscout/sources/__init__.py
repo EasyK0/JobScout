@@ -5,6 +5,6 @@ description, workload, permanent, german_level_required). It sets ctx.complete =
 listing covered everything, so a job missing from it may be closed.
 check returns True (open), False (closed) or None (unknown).
 """
-from . import adzuna, jobroom, jobsch, jobup, jooble, websearch
+from . import adzuna, careerjet, indeed, jobroom, jobsch, jobup, jooble, swissdevjobs, websearch
 
-ALL = {m.NAME: m for m in (jobroom, jobsch, jobup, jooble, adzuna, websearch)}
+ALL = {m.NAME: m for m in (jobroom, jobsch, jobup, swissdevjobs, indeed, jooble, adzuna, careerjet, websearch)}

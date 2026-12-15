@@ -2,7 +2,7 @@
 
 Private job finder for Zug and 40 km around it. It runs 24/7 on the VPS next to WaBotEve:
 
-- scans job sites (job-room.ch, jobs.ch, jobup.ch, Jooble and Adzuna when their free keys are set), all at the same time but slowly (one request per site every 5 s),
+- scans job sites (job-room.ch, jobs.ch, jobup.ch, swissdevjobs.ch, Indeed; Jooble, Adzuna and Careerjet when their free keys are set), all at the same time but slowly (one request per site every 5 s),
 - rechecks whether each offer is still open and marks closed ones,
 - scores every job against the 8 CV groups from cvbot (`INFO/kariera/cv-zurych/groups.json`)
   and shows the best CV with the keywords it has and misses,
@@ -45,6 +45,7 @@ jobscout-cli rescore               # after groups.json changed
 jobscout-cli set-password          # only for "auth": "password"
 jobscout-cli set-key adzuna ID KEY # free API keys, switch the site on (or JOBSCOUT_KEYS.bat)
 jobscout-cli set-key jooble KEY
+jobscout-cli set-key careerjet KEY
 jobscout-cli set-key websearch KEY # Tavily key for LinkedIn + Indeed
 journalctl -u jobscout -f          # live log
 ```
@@ -65,6 +66,9 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 | jobup.ch | same search as jobs.ch (same company) | as jobs.ch |
 | Jooble | official API, free key (its own pages answer a server with 403); coordinates from the place name | not seen for 4 days = closed |
 | Adzuna | official API, free key | not seen for 4 days = closed |
+| swissdevjobs.ch | its list API (all Swiss IT jobs with coordinates in one request), full text once per new job from the job page; mostly English ads with salary; its "language" field marks German jobs | full listing every 6 h; a missing job is checked directly |
+| Indeed (ch.indeed.com) | its search page, which carries the job cards as JSON; one search per keyword, last 3 days (14 days once a day), 15 s between requests. Indeed may block a server address: then only this site fails | not seen for 4 days = closed |
+| Careerjet | official API v4, free publisher key (careerjet.ch/partners); collects ads from many Swiss sites. Its website shows a browser check, so only the API works | not seen for 4 days = closed |
 | LinkedIn + Indeed | Tavily search API (free key, 1000 searches a month, no card): one search per keyword, only when you press Scan now / Scan all; only the search result (title, link, snippet) is kept, their pages are never opened | not seen for 4 days = closed |
 
 One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the
@@ -72,8 +76,7 @@ full listing reads the last 60 days in 7-day windows, each oldest first.
 
 jobs.ch's terms forbid bots; it is read slowly anyway (owner's decision). Manpower, Gi Group and
 Adecco are not read on their own sites: job-room already has their ads, Gi Group's robots.txt
-forbids search pages and Manpower's search runs through a blocked /api/. Careerjet needs a
-publisher website and the visitor's IP, so it is left out. Jooble's own pages answer servers with 403.
+forbids search pages and Manpower's search runs through a blocked /api/. Jooble's own pages answer servers with 403.
 
 ## Tests
 

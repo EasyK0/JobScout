@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.0] - 2026-12-15
+More sources, for more English ads around Zug:
+- swissdevjobs.ch: Swiss IT jobs, mostly in English, with salary (put on top of the ad text). One
+  request lists every job; the full text is read once per new job. Jobs it marks as German are flagged.
+- Indeed (ch.indeed.com) read directly: one search per keyword around Zug, newest first, 15 s between
+  requests. If Indeed blocks the server, only this site shows an error; the Tavily search stays.
+- Careerjet: official API with a free publisher key (`jobscout-cli set-key careerjet KEY` or
+  JOBSCOUT_KEYS.bat). The VPS address it needs is looked up by itself.
+- English Forum (englishforum.ch) was asked for too, but the forum has closed, so there is nothing to read.
+
 ## [0.7.4] - 2026-12-12
 Fixes found on 400 real ads:
 - German check: "von Vorteil / is a plus" now counts only in the part of the sentence that names

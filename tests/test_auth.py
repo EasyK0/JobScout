@@ -83,7 +83,7 @@ class WabotAuthTest(unittest.TestCase):
         st, loc, _ = self.get("/scan", "tok-admin", "POST", "source=all")
         self.assertEqual((st, loc), (303, "/jobs/stats"))
         queued = json.loads(self.get("/progress", "tok-admin")[2])["queued"]
-        self.assertEqual(queued, ["jobroom", "jobsch", "jobup"])
+        self.assertEqual(queued, ["jobroom", "jobsch", "jobup", "swissdevjobs", "indeed"])
 
 
 if __name__ == "__main__":
