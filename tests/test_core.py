@@ -157,5 +157,14 @@ class GeoTest(unittest.TestCase):
         self.assertAlmostEqual(geo.km(47.1662, 8.5155, 47.3769, 8.5417), 23.5, delta=1.0)
 
 
+
+class LinkTest(unittest.TestCase):
+    def test_only_web_links(self):
+        self.assertEqual(web.link("https://www.jobs.ch/x?a=1&b=2"), "https://www.jobs.ch/x?a=1&amp;b=2")
+        self.assertEqual(web.link(" javascript:alert(1)"), "#")
+        self.assertEqual(web.link("data:text/html,x"), "#")
+        self.assertEqual(web.link(None), "#")
+
+
 if __name__ == "__main__":
     unittest.main()

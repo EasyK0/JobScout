@@ -35,6 +35,13 @@ def e(x) -> str:
     return html.escape("" if x is None else str(x), quote=True)
 
 
+def link(url) -> str:
+    """An escaped http(s) address for href; anything else (javascript:, data:...) becomes "#".
+    The pages share the WaBotEve address, so a link from a job site must never run script there."""
+    url = "" if url is None else str(url).strip()
+    return e(url) if url.lower().startswith(("https://", "http://")) else "#"
+
+
 # ---------------------------------------------------------------- password
 def hash_password(pw: str, iterations: int = 300_000) -> str:
     salt = secrets.token_bytes(16)
@@ -263,7 +270,7 @@ def job_card(j: dict, groups: dict, back: str) -> str:
     return (f'<article class="job" data-dk="{dk}"><div class="l"><div>{"".join(badges)}<span class="muted" style="font-size:12px">'
             f'Posted {e(j.get("posted"))}</span></div><h2><a href="/job/{key}">{e(j["title"])}</a></h2>'
             f'<div class="facts">{facts}</div>{in_short(j)}<div><span class="tag">{e(src)}</span></div>'
-            f'<div class="btns"><a class="btn pri" href="{e(j.get("url"))}" target="_blank" rel="noopener">Open offer</a>'
+            f'<div class="btns"><a class="btn pri" href="{link(j.get("url"))}" target="_blank" rel="noopener">Open offer</a>'
             f'<a class="btn" href="/job/{key}">Details</a>{actions}</div></div>{cv}</article>')
 
 
@@ -324,7 +331,7 @@ def job_page(con, groups, key: str) -> bytes | None:
     rows = "".join(f'<tr><td>{e(groups[k]["name"] if k in groups else k)}</td><td><b>{v[0]}%</b></td>'
                    f'<td class="has">{e(", ".join(v[1]))}</td><td class="miss">{e(", ".join(v[2]))}</td></tr>'
                    for k, v in sorted(scores.items(), key=lambda kv: -kv[1][0]))
-    links = "".join(f'<li><a href="{e(s["url"])}" target="_blank" rel="noopener">{e(SOURCE_NAMES.get(s["source"], s["source"]))}</a>'
+    links = "".join(f'<li><a href="{link(s["url"])}" target="_blank" rel="noopener">{e(SOURCE_NAMES.get(s["source"], s["source"]))}</a>'
                     f'{" (closed)" if s["closed_at"] else ""}</li>' for s in same)
     german = (f'<p class="tag de">Good German asked: {e(j["german_note"])}</p>' if j["german_required"] else "")
     body = (f'<div class="wrap"><main><a href="javascript:history.back()">Back</a><h1>{e(j["title"])}</h1>'
@@ -419,7 +426,7 @@ document.addEventListener("click", (ev) => {
 """
 
 
-LIVE_JS = b"""(function () {
+LIVE_JS = rb"""(function () {
   const box = document.getElementById("live");
   const names = JSON.parse(box.dataset.names), reload = box.dataset.reload === "1";
   const name = n => names[n] || n;
