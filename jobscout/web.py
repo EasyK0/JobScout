@@ -93,8 +93,12 @@ def wabot_access(panel_url: str, token: str, cache: dict, lock: threading.Lock) 
 def list_jobs(con, f: dict, cfg: dict) -> tuple[list[dict], int]:
     where, args = [], []
     tab = f.get("tab", "new")
+    mine = tab in ("saved", "applied")        # your own list: closed and filtered-out jobs stay on it
     if tab == "closed":
         where.append("j.closed_at IS NOT NULL")
+    elif mine:
+        where.append("(j.closed_at IS NULL OR NOT EXISTS "
+                     "(SELECT 1 FROM jobs o WHERE o.dup_key = j.dup_key AND o.closed_at IS NULL))")
     else:
         where.append("j.closed_at IS NULL")
     if tab in ("saved", "applied", "hidden"):
@@ -122,15 +126,15 @@ def list_jobs(con, f: dict, cfg: dict) -> tuple[list[dict], int]:
     if f.get("days"):
         where.append("j.posted >= date('now', ?)")
         args.append(f"-{int(f['days'])} days")
-    if not f.get("german"):
+    if not f.get("german") and not mine:
         where.append("j.german_required = 0")
-    if not f.get("alltitles"):
+    if not f.get("alltitles") and not mine:
         where.append("j.title_ok = 1")
     words = [w.strip() for w in (f.get("q") or "").split(",") if w.strip()]
     if words:
-        where.append("(" + " OR ".join("(j.title LIKE ? OR j.description LIKE ?)" for _ in words) + ")")
+        where.append("(" + " OR ".join("(j.title LIKE ? OR j.description LIKE ? OR j.company LIKE ?)" for _ in words) + ")")
         for w in words:
-            args += [f"%{w}%", f"%{w}%"]
+            args += [f"%{w}%"] * 3
     for w in [w.strip() for w in (f.get("ex") or "").split(",") if w.strip()]:
         where.append("j.title NOT LIKE ?")
         args.append(f"%{w}%")
@@ -695,7 +699,7 @@ def make_handler(app: App):
                 if name.lower().endswith(".pdf") and os.path.isfile(path):
                     with open(path, "rb") as fh:
                         return self._send(200, fh.read(), "application/pdf",
-                                          {"Content-Disposition": f'attachment; filename="{name}"'})
+                                          {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
             self._send(404, page("Not found", '<div class="wrap">Not found</div>'))
 
         def do_POST(self):

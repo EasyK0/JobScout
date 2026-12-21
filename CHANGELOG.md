@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.1] - 2026-12-22
+- A full scan that failed was started again every 10 seconds; it now waits for the site's normal turn.
+- Saved and Applied jobs stay on their tabs when the ad closes, asks for good German or fails the title
+  filters, and they are never deleted after 30 days.
+- "No German required", "German is not a must" and similar no longer mark an ad as asking for German.
+- The keyword search also looks at the company name, so the company links on the stats page find the jobs.
+- Ads without a company name are no longer joined into one job because their titles are the same.
+- A CV with letters such as "Ł" in its file name can be downloaded.
+- "asap" in an ad is no longer read as SAP, and "...praktiker" jobs are no longer hidden as internships.
+  Run `python -m jobscout rescore` once to correct the jobs already stored.
+
 ## [0.8.0] - 2026-12-15
 More sources, for more English ads around Zug:
 - swissdevjobs.ch: Swiss IT jobs, mostly in English, with salary (put on top of the ad text). One

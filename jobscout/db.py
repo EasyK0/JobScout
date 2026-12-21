@@ -91,7 +91,8 @@ def upsert(con: sqlite3.Connection, job: dict) -> bool:
     """Insert or refresh a job seen in a listing. Returns True if it is new."""
     t = now()
     job = dict(job)
-    job["dup_key"] = dup_key(job["title"], job.get("company", ""))
+    # With no company there is nothing to tell two ads with the same title apart: never the same job.
+    job["dup_key"] = dup_key(job["title"], job.get("company") or job["key"])
     old = con.execute("SELECT key FROM jobs WHERE key=?", (job["key"],)).fetchone()
     if not old:
         for k, v in (("title_ok", 1), ("german_required", 0), ("german_level", 0), ("best_score", 0)):
@@ -134,7 +135,8 @@ def mark_checked(con: sqlite3.Connection, key: str) -> None:
 
 def purge_closed(con: sqlite3.Connection, days: int) -> int:
     cur = con.execute("DELETE FROM jobs WHERE closed_at IS NOT NULL AND closed_at < "
-                      "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)", (f"-{int(days)} days",))
+                      "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?) AND dup_key NOT IN "
+                      "(SELECT dup_key FROM states WHERE state IN ('saved', 'applied'))", (f"-{int(days)} days",))
     return cur.rowcount
 
 

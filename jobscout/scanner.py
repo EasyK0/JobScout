@@ -154,7 +154,8 @@ def due(ctx: Ctx, name: str) -> tuple[bool, bool, bool]:
     run = db.get_run(ctx.con, name)
     full_h = src.get("full_every_h")
     full = bool(full_h) and _ago(run.get("last_full"), hours=full_h)
-    return full or _ago(run.get("last_run"), minutes=src.get("every_min", 60)), full, False
+    # A failed full scan waits too, or it would hit the site again every few seconds.
+    return _ago(run.get("last_run"), minutes=src.get("every_min", 60)), full, False
 
 
 def source_loop(ctx: Ctx, name: str, stop: threading.Event) -> None:

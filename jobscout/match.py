@@ -77,6 +77,10 @@ GERMAN_REQ = [
     r"(swiss[- ]german|schweizerdeutsch|german[- ]speaking(?! (?:switzerland|part|region|team)))",
 ]
 OPTIONAL = r"(plus|advantage|asset|nice to have|beneficial|desirable|preferred|ideally|von vorteil|wünschenswert|ein plus|erwünscht|idealerweise)"
+# "no German required", "German is not a must", "keine Deutschkenntnisse"
+NOT_ASKED = re.compile(r"\b(?:no|kein\w*)\s+(?:\w+\s+){0,2}" + DE + "|" + DE
+                       + r"(?:(?!\b(?:and|but|und|aber)\b).){0,40}(?:\bnot|n['’]t|\bnicht)\s+(?:\w+\s+){0,2}"
+                         r"(?:required|mandatory|necessary|needed|essential|must|zwingend|erforderlich|notwendig|nötig|voraussetzung)")
 CLAUSE_END = re.compile(r"[.;,\n\r•*+]")
 LANG_WORD = re.compile(DE + r"|swiss[- ]german|schweizerdeutsch")
 
@@ -98,14 +102,14 @@ def german_check(desc: str) -> tuple[bool, str]:
         for m in re.finditer(pat, text):
             word = LANG_WORD.search(text, m.start(), m.end())
             clause = _clause(text, word.start() if word else m.start())
-            if not re.search(OPTIONAL, clause):
+            if not re.search(OPTIONAL, clause) and not NOT_ASKED.search(clause):
                 return True, clause[:140]
     if de > en * 1.5 and de > 15:
         return True, "job ad written in German"
     return False, ""
 
 
-ALWAYS_EXCLUDED = re.compile(r"praktik|werkstudent|\bintern(ship)?\b|\b(ceo|cfo|cto|coo|chief)\b")
+ALWAYS_EXCLUDED = re.compile(r"praktik(?!er)|werkstudent|\bintern(ship)?\b|\b(ceo|cfo|cto|coo|chief)\b")
 
 
 def title_passes(title: str, cfg: dict) -> bool:

@@ -30,7 +30,7 @@ TASKS = [
     (r"montage|assembly|monteur", "assembly"), (r"aussendienst|field service|beim kunden vor ort|on-site", "visiting customers on site"),
     (r"verkauf|sales|vertrieb", "sales"), (r"\bkasse\b|kassier|cashier", "till / cashier"), (r"reinigung|cleaning", "cleaning"),
     (r"produktion|production|maschinen|machine", "production / machines"), (r"administration|administrativ|büro|office work|backoffice|back office", "office admin"),
-    (r"sap\b", "SAP"), (r"excel", "Excel"), (r"erp\b|abacus|navision|dynamics", "ERP software"),
+    (r"\bsap\b", "SAP"), (r"excel", "Excel"), (r"erp\b|abacus|navision|dynamics", "ERP software"),
 ]
 NEEDS = [
     (r"führerschein|fahrausweis|driving licen[cs]e|kat\.? b\b", "driving licence"),
