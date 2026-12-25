@@ -72,7 +72,8 @@ Anything not in the file uses the default in `jobscout/config.py`: centre and `r
 One job-room search serves only its first 10,000 hits (page 100 of 100 answers HTTP 412), so the
 full listing reads the last 60 days in 7-day windows, each oldest first.
 
-jobs.ch's terms forbid bots; it is read slowly anyway (owner's decision). Manpower, Gi Group and
+jobs.ch's terms forbid bots. It is on by default and read slowly; `"enabled": false` for `jobsch` in
+the config leaves it out. Manpower, Gi Group and
 Adecco are not read on their own sites: job-room already has their ads, Gi Group's robots.txt
 forbids search pages and Manpower's search runs through a blocked /api/. Careerjet's free API is only for sites that show its ads to job seekers (its terms forbid keeping them in a database) and its website shows a browser check, so it is left out. Jooble's own pages answer servers with 403.
 

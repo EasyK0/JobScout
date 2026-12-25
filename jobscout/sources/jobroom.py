@@ -1,6 +1,6 @@
 """job-room.ch (SECO, public employment service): the JSON search the website itself uses.
 
-Read gently (Dawid's decision 2026-12-10): one request every few seconds, newest first.
+Read gently: one request every few seconds, newest first.
 It also carries most agency ads (Adecco, Manpower, Gi Group, Randstad) because of the
 Swiss job reporting rules.
 """

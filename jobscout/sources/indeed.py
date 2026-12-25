@@ -1,4 +1,4 @@
-"""ch.indeed.com search pages, read directly (owner's decision 2026-12-15, like jobs.ch).
+"""ch.indeed.com search pages, read directly, slowly like jobs.ch.
 
 The search page carries its job cards as JSON (window.mosaic.providerData["mosaic-provider-jobcards"]),
 so no HTML scraping. Indeed may answer a server address with a bot check (403): then this site

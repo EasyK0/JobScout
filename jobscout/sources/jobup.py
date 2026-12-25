@@ -1,6 +1,6 @@
 """jobup.ch: same company and same JSON search as jobs.ch (mostly French-speaking Switzerland).
 
-Read the same slow way as jobs.ch (Dawid's decision 2026-12-10). A job on both sites is shown once.
+Read the same slow way as jobs.ch. A job on both sites is shown once.
 """
 from . import jobsch
 

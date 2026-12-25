@@ -1,5 +1,8 @@
 # Changelog
 
+## [Unreleased]
+- README and code comments about the job sites reworded. No change in the program.
+
 ## [0.8.1] - 2026-12-22
 - A full scan that failed was started again every 10 seconds; it now waits for the site's normal turn.
 - Saved and Applied jobs stay on their tabs when the ad closes, asks for good German or fails the title

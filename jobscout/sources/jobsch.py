@@ -1,6 +1,6 @@
 """jobs.ch: the public JSON search its pages load (same calls as cvbot's sources.py).
 
-Dawid's decision 2026-12-10: read it anyway, slowly, although jobs.ch's terms forbid bots.
+Read slowly. jobs.ch's terms forbid bots; "enabled": false for jobsch in the config leaves it out.
 Location is a region there (the radius is ignored), so the app searches a few regions with
 cvbot's keywords and keeps only jobs whose coordinates are within the radius.
 """
